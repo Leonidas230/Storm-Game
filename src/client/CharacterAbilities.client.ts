@@ -3,9 +3,8 @@ const replicatedStorage = game.GetService("ReplicatedStorage");
 const UserInputService = game.GetService("UserInputService");
 const abilityEvent = replicatedStorage.WaitForChild("UseCharacterAbility") as RemoteEvent;
 
-const connectedTools = new Set<Tool>();
 const Workspace = game.GetService("Workspace");
-let lastMouseClickAt = -math.huge;
+const BOW_AIM_RAY_LENGTH = 100_000;
 
 function playAttackAnimation(character: Model): void {
 	const selectedCharacter = player.GetAttribute("SelectedCharacter");
@@ -20,6 +19,24 @@ function useAbility(weaponName: string): void {
 	const camera = Workspace.CurrentCamera;
 	if (!camera) {
 		warn("Cannot use the character ability because the camera is unavailable.");
+		return;
+	}
+
+	if (weaponName === "Bow") {
+		const mouseLocation = UserInputService.GetMouseLocation();
+		const mouseRay = camera.ScreenPointToRay(mouseLocation.X, mouseLocation.Y);
+		const raycastParams = new RaycastParams();
+		raycastParams.FilterType = Enum.RaycastFilterType.Exclude;
+		raycastParams.FilterDescendantsInstances = player.Character ? [player.Character] : [];
+		const result = Workspace.Raycast(
+			mouseRay.Origin,
+			mouseRay.Direction.mul(BOW_AIM_RAY_LENGTH),
+			raycastParams,
+		);
+		const aimTarget = result
+			? result.Position
+			: mouseRay.Origin.add(mouseRay.Direction.mul(BOW_AIM_RAY_LENGTH));
+		abilityEvent.FireServer(weaponName, aimTarget);
 		return;
 	}
 
@@ -39,42 +56,16 @@ function getSelectedWeaponName(): string | undefined {
 	}
 }
 
-function bindTool(instance: Instance): void {
-	if (!instance.IsA("Tool") || connectedTools.has(instance)) {
-		return;
-	}
-
-	if (instance.Name !== "Sword" && instance.Name !== "Bow") {
-		return;
-	}
-
-	connectedTools.add(instance);
-	instance.Activated.Connect(() => {
-		task.defer(() => {
-			if (os.clock() - lastMouseClickAt < 0.2) {
-				return;
-			}
-			if (player.Character) {
-				playAttackAnimation(player.Character);
-			}
-			useAbility(instance.Name);
-		});
-	});
-}
-
 UserInputService.InputBegan.Connect((input, gameProcessedEvent) => {
-	if (
-		gameProcessedEvent ||
-		input.UserInputType !== Enum.UserInputType.MouseButton1
-	) {
-		return;
-	}
-
 	const weaponName = getSelectedWeaponName();
 	if (!weaponName) {
 		return;
 	}
-	lastMouseClickAt = os.clock();
+
+	if (gameProcessedEvent || input.UserInputType !== Enum.UserInputType.MouseButton1) {
+		return;
+	}
+
 	const character = player.Character;
 	if (character) {
 		playAttackAnimation(character);
@@ -82,15 +73,3 @@ UserInputService.InputBegan.Connect((input, gameProcessedEvent) => {
 	useAbility(weaponName);
 });
 
-const backpack = player.WaitForChild("Backpack") as Backpack;
-backpack.GetChildren().forEach(bindTool);
-backpack.ChildAdded.Connect(bindTool);
-
-player.CharacterAdded.Connect((character) => {
-	character.GetChildren().forEach(bindTool);
-	character.ChildAdded.Connect(bindTool);
-});
-
-if (player.Character) {
-	player.Character.GetChildren().forEach(bindTool);
-}

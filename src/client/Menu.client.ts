@@ -1,6 +1,7 @@
 const player = game.GetService("Players").LocalPlayer;
 const playerGui = player.WaitForChild("PlayerGui") as PlayerGui;
 const selectionEvent = game.GetService("ReplicatedStorage").WaitForChild("SelectCharacter") as RemoteEvent;
+const selectionArtwork = "rbxassetid://96572842020554";
 
 const existingMenu = playerGui.FindFirstChild("StormMenu");
 if (existingMenu) {
@@ -9,141 +10,88 @@ if (existingMenu) {
 
 const screenGui = new Instance("ScreenGui");
 screenGui.Name = "StormMenu";
+screenGui.IgnoreGuiInset = true;
 screenGui.ResetOnSpawn = false;
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
 screenGui.Parent = playerGui;
 
-const menu = new Instance("Frame");
-menu.Name = "Menu";
-menu.AnchorPoint = new Vector2(0.5, 0.5);
-menu.Position = UDim2.fromScale(0.5, 0.5);
-menu.Size = UDim2.fromOffset(480, 330);
-menu.BackgroundColor3 = Color3.fromRGB(30, 36, 48);
-menu.BorderSizePixel = 0;
-menu.Parent = screenGui;
+const artwork = new Instance("ImageLabel");
+artwork.Name = "CharacterSelectionArtwork";
+artwork.Size = UDim2.fromScale(1, 1);
+artwork.BackgroundTransparency = 1;
+artwork.BorderSizePixel = 0;
+artwork.Image = selectionArtwork;
+artwork.ScaleType = Enum.ScaleType.Stretch;
+artwork.Parent = screenGui;
 
-const menuCorner = new Instance("UICorner");
-menuCorner.CornerRadius = new UDim(0, 12);
-menuCorner.Parent = menu;
+const characters = [
+	{
+		name: "Rage",
+		image: "rbxassetid://120379642210490",
+		selectedImage: "rbxassetid://114626131473611",
+	},
+	{
+		name: "Flood",
+		image: "rbxassetid://134889454671202",
+		selectedImage: "rbxassetid://91159526420666",
+	},
+	{
+		name: "Rain",
+		image: "rbxassetid://100772244541171",
+		selectedImage: "rbxassetid://116361057913991",
+	},
+];
+const viewportSize = game.GetService("Workspace").CurrentCamera?.ViewportSize;
+const buttonSize = viewportSize
+	? math.clamp(math.min(viewportSize.X / 6.5, viewportSize.Y / 3), 175, 175)
+	: 180;
+const characterButtons: ImageButton[] = [];
 
-const title = new Instance("TextLabel");
-title.Name = "Title";
-title.Position = UDim2.fromOffset(0, 24);
-title.Size = new UDim2(1, 0, 0, 40);
-title.BackgroundTransparency = 1;
-title.Font = Enum.Font.GothamBold;
-title.Text = "STORM";
-title.TextColor3 = Color3.fromRGB(255, 255, 255);
-title.TextSize = 30;
-title.Parent = menu;
-
-const subtitle = new Instance("TextLabel");
-subtitle.Position = UDim2.fromOffset(0, 68);
-subtitle.Size = new UDim2(1, 0, 0, 24);
-subtitle.BackgroundTransparency = 1;
-subtitle.Font = Enum.Font.Gotham;
-subtitle.Text = "Choose your character";
-subtitle.TextColor3 = Color3.fromRGB(185, 194, 210);
-subtitle.TextSize = 16;
-subtitle.Parent = menu;
-
-const characters = ["Rage", "Flood", "Rain"];
-const characterButtons: TextButton[] = [];
-let selectedCharacter = characters[0];
+const openSelectionButton = new Instance("ImageButton");
+openSelectionButton.Name = "OpenCharacterSelectionButton";
+openSelectionButton.Position = UDim2.fromOffset(130, 80);
+openSelectionButton.Size = UDim2.fromOffset(120, 120);
+openSelectionButton.BackgroundTransparency = 1;
+openSelectionButton.BorderSizePixel = 0;
+openSelectionButton.AutoButtonColor = true;
+openSelectionButton.Image = "rbxassetid://117967665204425";
+openSelectionButton.ScaleType = Enum.ScaleType.Fit;
+openSelectionButton.Visible = false;
+openSelectionButton.ZIndex = 3;
+openSelectionButton.Parent = screenGui;
 
 characters.forEach((character, index) => {
-	const characterButton = new Instance("TextButton");
-	characterButton.Name = `${character}Button`;
-	characterButton.Position = UDim2.fromOffset(24 + index * 144, 128);
-	characterButton.Size = UDim2.fromOffset(136, 80);
-	characterButton.BackgroundColor3 = Color3.fromRGB(49, 60, 78);
+	const characterButton = new Instance("ImageButton");
+	characterButton.Name = `${character.name}Button`;
+	characterButton.AnchorPoint = new Vector2(0.5, 0.5);
+	characterButton.Position = new UDim2(0.5, (index - 1) * (buttonSize), 0.47, 0);
+	characterButton.Size = UDim2.fromOffset(buttonSize, buttonSize);
+	characterButton.BackgroundTransparency = 1;
 	characterButton.BorderSizePixel = 0;
-	characterButton.Font = Enum.Font.GothamBold;
-	characterButton.Text = character;
-	characterButton.TextColor3 = Color3.fromRGB(255, 255, 255);
-	characterButton.TextSize = 18;
-	characterButton.Parent = menu;
-
-	const characterCorner = new Instance("UICorner");
-	characterCorner.CornerRadius = new UDim(0, 8);
-	characterCorner.Parent = characterButton;
+	characterButton.AutoButtonColor = true;
+	characterButton.Image = character.image;
+	characterButton.ScaleType = Enum.ScaleType.Fit;
+	characterButton.ZIndex = 2;
+	characterButton.Parent = screenGui;
 
 	characterButtons.push(characterButton);
-});
-
-const selectionLabel = new Instance("TextLabel");
-selectionLabel.Name = "SelectionLabel";
-selectionLabel.Position = UDim2.fromOffset(0, 222);
-selectionLabel.Size = new UDim2(1, 0, 0, 24);
-selectionLabel.BackgroundTransparency = 1;
-selectionLabel.Font = Enum.Font.Gotham;
-selectionLabel.TextColor3 = Color3.fromRGB(185, 194, 210);
-selectionLabel.TextSize = 14;
-selectionLabel.Parent = menu;
-
-const updateSelection = () => {
-	selectionLabel.Text = `Selected: ${selectedCharacter}`;
-	characterButtons.forEach((characterButton, index) => {
-		characterButton.BackgroundColor3 =
-			characters[index] === selectedCharacter
-				? Color3.fromRGB(76, 139, 245)
-				: Color3.fromRGB(49, 60, 78);
-	});
-};
-
-characters.forEach((character, index) => {
-	characterButtons[index].Activated.Connect(() => {
-		selectedCharacter = character;
-		updateSelection();
-		selectionEvent.FireServer(character);
+	characterButton.Activated.Connect(() => {
+		selectionEvent.FireServer(character.name);
+		artwork.Image = character.selectedImage;
+		characterButtons.forEach((button) => {
+			button.Visible = false;
+		});
+		openSelectionButton.Visible = true;
+		player.CameraMode = Enum.CameraMode.Classic;
+		player.CameraMinZoomDistance = 12;
+		player.CameraMaxZoomDistance = 12;
 	});
 });
-updateSelection();
 
-const playButton = new Instance("TextButton");
-playButton.Name = "PlayButton";
-playButton.AnchorPoint = new Vector2(0.5, 0);
-playButton.Position = new UDim2(0.5, 0, 0, 266);
-playButton.Size = UDim2.fromOffset(220, 48);
-playButton.BackgroundColor3 = Color3.fromRGB(76, 139, 245);
-playButton.BorderSizePixel = 0;
-playButton.Font = Enum.Font.GothamBold;
-playButton.Text = "PLAY";
-playButton.TextColor3 = Color3.fromRGB(255, 255, 255);
-playButton.TextSize = 18;
-playButton.Parent = menu;
-
-const buttonCorner = new Instance("UICorner");
-buttonCorner.CornerRadius = new UDim(0, 8);
-buttonCorner.Parent = playButton;
-
-const openButton = new Instance("TextButton");
-openButton.Name = "OpenMenuButton";
-openButton.Position = UDim2.fromOffset(20, 20);
-openButton.Size = UDim2.fromOffset(120, 44);
-openButton.BackgroundColor3 = Color3.fromRGB(30, 36, 48);
-openButton.BorderSizePixel = 0;
-openButton.Font = Enum.Font.GothamBold;
-openButton.Text = "MENU";
-openButton.TextColor3 = Color3.fromRGB(255, 255, 255);
-openButton.TextSize = 16;
-openButton.Visible = false;
-openButton.Parent = screenGui;
-
-const openButtonCorner = new Instance("UICorner");
-openButtonCorner.CornerRadius = new UDim(0, 8);
-openButtonCorner.Parent = openButton;
-
-playButton.Activated.Connect(() => {
-	selectionEvent.FireServer(selectedCharacter);
-	player.CameraMode = Enum.CameraMode.Classic;
-	player.CameraMinZoomDistance = 12;
-	player.CameraMaxZoomDistance = 12;
-	menu.Visible = false;
-	openButton.Visible = true;
-});
-
-openButton.Activated.Connect(() => {
-	menu.Visible = true;
-	openButton.Visible = false;
+openSelectionButton.Activated.Connect(() => {
+	artwork.Image = selectionArtwork;
+	characterButtons.forEach((button) => {
+		button.Visible = true;
+	});
+	openSelectionButton.Visible = false;
 });

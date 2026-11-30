@@ -1,16 +1,14 @@
+import { getFloorSurfaceLayout, getFloorSurfacePosition } from "./FloorSurface";
+
 const AssetService = game.GetService("AssetService");
 const ServerStorage = game.GetService("ServerStorage");
 const Workspace = game.GetService("Workspace");
 
-const SPAWN_RADIUS = 80; 
 const PLACEMENT_ATTEMPTS = 60; 
-const MAX_RADIUS_GROWTHS = 6; 
-const GROUND_RAY_HEIGHT = 3000;
-const GROUND_RAY_LENGTH = 6000;
 const EXTRA_IMP_COUNT = 150;
+const ENABLE_EXTRA_IMP_SPAWNING = false;
 const PREFERRED_IMP_SPACING = 200;
 const SPAWN_GRID_LAYOUT_ATTEMPTS = 100;
-const SPAWN_MARKER_FOLDER_NAME = "ImpSpawn";
 const IMP_ROOT_CLEARANCE = 4;
 const FALLBACK_MINIMUM_SPACING = 8;
 
@@ -84,17 +82,6 @@ function loadImpTemplates(): void {
 	});
 }
 
-function getSpawnMarkers(): BasePart[] {
-	const folder = Workspace.FindFirstChild(SPAWN_MARKER_FOLDER_NAME, true);
-	if (!folder?.IsA("Folder")) {
-		return [];
-	}
-
-	return folder.GetChildren().filter(
-		(child): child is BasePart => child.IsA("BasePart") && child.Name === "Spawn",
-	);
-}
-
 function getSpawnGridLayout(
 	floor: BasePart,
 	spacing: number,
@@ -144,105 +131,70 @@ function getMinimumSafeSpacing(): number {
 }
 
 
-function findGround(origin: Vector3, ignore: Instance[]): Vector3 | undefined {
-	const params = new RaycastParams();
-	params.FilterType = Enum.RaycastFilterType.Exclude;
-	params.FilterDescendantsInstances = ignore;
-
-	const result = Workspace.Raycast(origin, new Vector3(0, -GROUND_RAY_LENGTH, 0), params);
-	if (!result || result.Normal.Y < 0.5) {
-		return undefined;
-	}
-	return result.Position;
-}
-
-function debugMarker(marker: BasePart, ignore: Instance[]): void {
-	const params = new RaycastParams();
-	params.FilterType = Enum.RaycastFilterType.Exclude;
-	params.FilterDescendantsInstances = ignore;
-	const result = Workspace.Raycast(
-		marker.Position.add(new Vector3(0, GROUND_RAY_HEIGHT, 0)),
-		new Vector3(0, -GROUND_RAY_LENGTH, 0),
-		params,
-	);
-	if (!result) {
-		warn(`[Debug] ${marker.GetFullName()} at ${marker.Position}: ray hit NOTHING below it.`);
-	} else {
-		warn(
-			`[Debug] ${marker.GetFullName()} at ${marker.Position}: hit ${result.Instance.GetFullName()} (${result.Instance.ClassName}) at ${result.Position}, normal ${result.Normal}, Anchored=${result.Instance.Anchored}.`,
-		);
-	}
-}
-
-function getSpawnPositions(markers: BasePart[]): Vector3[] {
+function getSpawnPositions(floor: BasePart): Vector3[] {
 	const separation = getMinimumSafeSpacing();
 	const separationSq = separation * separation;
-	const ignore: Instance[] = [...markers];
 	const positions: Vector3[] = [];
+	const surface = getFloorSurfaceLayout(floor);
+	const maximumRadius = surface.radius;
+	let placed = 0;
+	let blockedByWorld = 0;
+	let rejectedAsTooClose = 0;
+	const maximumAttempts = PLACEMENT_ATTEMPTS * 7;
+	const obstacleParams = new OverlapParams();
+	obstacleParams.FilterType = Enum.RaycastFilterType.Exclude;
+	obstacleParams.FilterDescendantsInstances = [floor];
+	const obstacleSize = new Vector3(separation, 12, separation);
 
-	const perMarker = math.floor(EXTRA_IMP_COUNT / markers.size());
-	const remainder = EXTRA_IMP_COUNT % markers.size();
+	for (let attempt = 0; attempt < maximumAttempts && placed < EXTRA_IMP_COUNT; attempt++) {
+		const angle = math.random() * math.pi * 2;
+		const distance = maximumRadius * math.sqrt(math.random());
+		const ground = getFloorSurfacePosition(
+			floor,
+			surface,
+			math.cos(angle) * distance,
+			math.sin(angle) * distance,
+		);
 
-	markers.forEach((marker, markerIndex) => {
-		const target = perMarker + (markerIndex < remainder ? 1 : 0);
-		const center = marker.Position;
-		let placed = 0;
-		let radius = SPAWN_RADIUS;
-
-		for (let growth = 0; growth <= MAX_RADIUS_GROWTHS && placed < target; growth++) {
-			for (let attempt = 0; attempt < PLACEMENT_ATTEMPTS && placed < target; attempt++) {
-				const angle = math.random() * math.pi * 2;
-				const distance = radius * math.sqrt(math.random());
-				const origin = new Vector3(
-					center.X + math.cos(angle) * distance,
-					center.Y + GROUND_RAY_HEIGHT,
-					center.Z + math.sin(angle) * distance,
-				);
-
-				const ground = findGround(origin, ignore);
-				if (!ground) {
-					continue;
-				}
-
-				const tooClose = positions.some((other) => {
-					const dx = other.X - ground.X;
-					const dz = other.Z - ground.Z;
-					return dx * dx + dz * dz < separationSq;
-				});
-				if (tooClose) {
-					continue;
-				}
-
-				positions.push(ground);
-				placed++;
-			}
-			radius *= 1.25;
+		const obstacleBounds = new CFrame(ground.add(new Vector3(0, obstacleSize.Y / 2, 0)));
+		const collidesWithWorld = Workspace.GetPartBoundsInBox(
+			obstacleBounds,
+			obstacleSize,
+			obstacleParams,
+		).some((part) => part.CanCollide);
+		if (collidesWithWorld) {
+			blockedByWorld++;
+			continue;
 		}
 
-		if (placed < target) {
-			warn(`Spawn zone ${markerIndex + 1} only fit ${placed}/${target} imps.`);
-			debugMarker(marker, ignore);
+		const tooClose = positions.some((other) => {
+			const dx = other.X - ground.X;
+			const dz = other.Z - ground.Z;
+			return dx * dx + dz * dz < separationSq;
+		});
+		if (tooClose) {
+			rejectedAsTooClose++;
+			continue;
 		}
-	});
+
+		positions.push(ground);
+		placed++;
+	}
+
+	if (placed < EXTRA_IMP_COUNT) {
+		warn(
+			`Main floor only fit ${placed}/${EXTRA_IMP_COUNT} imps after ${maximumAttempts} attempts (floor radius ${maximumRadius}, spacing ${separation}, blocked by world ${blockedByWorld}, too close ${rejectedAsTooClose}).`,
+		);
+	}
 
 	return positions;
 }
 
-function hideSpawnMarkers(markers: BasePart[]): void {
-	// Hide only; never move them.
-	markers.forEach((marker) => {
-		marker.Anchored = true;
-		marker.Transparency = 1;
-		marker.CanCollide = false;
-		marker.CanTouch = false;
-		marker.CanQuery = false;
-	});
-}
-
-function debugFloor(): void {
-	const floor = Workspace.FindFirstChild("MainFloor2", true) ?? Workspace.FindFirstChild("MainFloor", true);
+function debugFloor(): BasePart | undefined {
+	const floor = getMainFloor();
 	if (floor?.IsA("BasePart")) {
 		warn(`[Debug] Floor ${floor.GetFullName()} at ${floor.Position}, size ${floor.Size}, CanQuery=${floor.CanQuery}.`);
+		return floor;
 	} else {
 		warn("[Debug] No MainFloor2 / MainFloor found.");
 	}
@@ -253,19 +205,16 @@ function spawnExtraImps(): boolean {
 		return true;
 	}
 	
-	debugFloor();
+	const floor = debugFloor();
 
-	const markers = getSpawnMarkers();
-	if (markers.size() === 0 || impTemplates.size() === 0) {
+	if (!floor || impTemplates.size() === 0) {
 		return false;
 	}
 
-	const positions = getSpawnPositions(markers);
+	const positions = getSpawnPositions(floor);
 	if (positions.size() === 0) {
 		return false; // ground probably not loaded yet, will retry
 	}
-
-	hideSpawnMarkers(markers);
 
 	positions.forEach((spawnPosition, index) => {
 		const template = impTemplates[index % impTemplates.size()];
@@ -299,7 +248,7 @@ function spawnExtraImps(): boolean {
 	});
 
 	hasSpawned = spawnedImps.size() > 0;
-	print(`Imp spawner created ${spawnedImps.size()} imps around ${markers.size()} spawn zones.`);
+	print(`Imp spawner created ${spawnedImps.size()} imps around ${floor.Name}.`);
 	return hasSpawned;
 }
 
@@ -311,5 +260,7 @@ function trySpawn(attempt = 0): void {
 	task.delay(2, () => trySpawn(attempt + 1));
 }
 
-loadImpTemplates();
-task.defer(trySpawn);
+if (ENABLE_EXTRA_IMP_SPAWNING) {
+	loadImpTemplates();
+	task.defer(trySpawn);
+}

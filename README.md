@@ -54,7 +54,7 @@ The compiler writes Luau to `out`; `default.project.json` maps that output into 
 
 ## Gameplay controls
 
-Choose Rage, Flood, or Rain from the menu. Hold Shift to sprint. Double-tap Space while airborne to toggle flight; steer with WASD, ascend with Space, and descend with Left Ctrl. While flying, hold E to charge a dive and use the floor marker to aim. The charge bar shows progress and readiness; releasing E early cancels the charge. Click to attack with the selected character's weapon.
+Choose Rage, Flood, or Rain from the menu. Hold Shift to sprint. Double-tap Space while airborne to toggle flight; steer with WASD, ascend with Space, and descend with Left Ctrl. While flying, hold E to charge a dive and use the floor marker to aim. The charge bar shows progress and readiness; releasing E early cancels the charge. Click to attack with the selected character's weapon. Press F to open the emote wheel and choose from Yes baby, Storm's coming, Call me, Sympathy, Apple, Chunk, Extermination, or 365; press F or Escape to close it.
 
 ## Adding a playable character
 

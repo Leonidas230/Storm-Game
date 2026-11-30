@@ -1,3 +1,9 @@
+import {
+	getFloorSurfaceCoordinates,
+	getFloorSurfaceLayout,
+	getFloorSurfacePosition,
+} from "./FloorSurface";
+
 const PhysicsService = game.GetService("PhysicsService");
 const Workspace = game.GetService("Workspace");
 
@@ -7,12 +13,11 @@ const IMP_WALK_SPEED = 12;
 const IMP_WANDER_RADIUS = 28;
 const IMP_MIN_WANDER_DISTANCE = 5;
 const IMP_NEAR_WANDER_DISTANCE = 12;
-const IMP_RAYCAST_HEIGHT = 100;
-const IMP_RAYCAST_DEPTH = 200;
 const IMP_MIN_RUN_SPEED = 11;
 const IMP_MAX_RUN_SPEED = 18;
 const IMP_RUN_ANIMATION_ID = 80445894671760;
 const IMP_DEATH_ANIMATION_ID = 134629653217268;
+const ENABLE_IMP_WANDERING = false;
 
 interface WanderRig {
 	model: Model;
@@ -20,7 +25,8 @@ interface WanderRig {
 	root: BasePart;
 	spawnPosition: Vector3;
 	minimumSeparation: number;
-	raycastParams: RaycastParams;
+	floor?: BasePart;
+	obstacleParams: OverlapParams;
 	runTrack?: AnimationTrack;
 	deathTrack?: AnimationTrack;
 	runningConnection?: RBXScriptConnection;
@@ -36,6 +42,16 @@ PhysicsService.CollisionGroupSetCollidable(IMP_COLLISION_GROUP, IMP_COLLISION_GR
 
 function isImpModel(model: Model): boolean {
 	return model.Name.match("^IMP_").size() > 0;
+}
+
+function getMainFloor(): BasePart | undefined {
+	const floor2 = Workspace.FindFirstChild("MainFloor2", true);
+	if (floor2?.IsA("BasePart")) {
+		return floor2;
+	}
+
+	const floor = Workspace.FindFirstChild("MainFloor", true);
+	return floor?.IsA("BasePart") ? floor : undefined;
 }
 
 function isFarFromOtherImps(position: Vector3, rig: WanderRig): boolean {
@@ -106,30 +122,34 @@ function configureImpAnimations(rig: WanderRig): void {
 }
 
 function findRandomGroundPoint(rig: WanderRig): Vector3 | undefined {
+	if (!rig.floor) {
+		return;
+	}
+
+	const surface = getFloorSurfaceLayout(rig.floor);
+	const localSpawnPosition = getFloorSurfaceCoordinates(rig.floor, surface, rig.spawnPosition);
+
 	for (let attempt = 0; attempt < 12; attempt++) {
 		const angle = math.random() * math.pi * 2;
 		const distance = math.random(
 			IMP_MIN_WANDER_DISTANCE,
 			math.random() < 0.75 ? IMP_NEAR_WANDER_DISTANCE : IMP_WANDER_RADIUS,
 		);
-		const candidate = new Vector3(
-			rig.spawnPosition.X + math.cos(angle) * distance,
-			rig.spawnPosition.Y,
-			rig.spawnPosition.Z + math.sin(angle) * distance,
-		);
-
-		const rayResult = Workspace.Raycast(
-			candidate.add(new Vector3(0, IMP_RAYCAST_HEIGHT, 0)),
-			new Vector3(0, -IMP_RAYCAST_DEPTH, 0),
-			rig.raycastParams,
-		);
-
-		if (!rayResult || !rayResult.Instance.IsA("BasePart")) {
+		const localX = localSpawnPosition.x + math.cos(angle) * distance;
+		const localZ = localSpawnPosition.z + math.sin(angle) * distance;
+		if (math.sqrt(localX * localX + localZ * localZ) > surface.radius) {
 			continue;
 		}
 
-		const point = rayResult.Position;
-		if (rayResult.Normal.Y < 0.7) {
+		const point = getFloorSurfacePosition(rig.floor, surface, localX, localZ);
+		const obstacleSize = rig.root.Size.add(new Vector3(2, 2, 2));
+		const obstacleBounds = new CFrame(point.add(new Vector3(0, rig.root.Size.Y / 2, 0)));
+		const collidesWithWorld = Workspace.GetPartBoundsInBox(
+			obstacleBounds,
+			obstacleSize,
+			rig.obstacleParams,
+		).some((part) => part.CanCollide);
+		if (collidesWithWorld) {
 			continue;
 		}
 
@@ -261,9 +281,10 @@ function setupImp(model: Model): void {
 		warn(`Imp ${model.Name} has no Motor6D joints; its animations may not move its parts.`);
 	}
 
-	const raycastParams = new RaycastParams();
-	raycastParams.FilterType = Enum.RaycastFilterType.Exclude;
-	raycastParams.FilterDescendantsInstances = [model];
+	const floor = getMainFloor();
+	const obstacleParams = new OverlapParams();
+	obstacleParams.FilterType = Enum.RaycastFilterType.Exclude;
+	obstacleParams.FilterDescendantsInstances = floor ? [model, floor] : [model];
 
 	const separationAttribute = model.GetAttribute("ImpMinimumSeparation");
 	const rig: WanderRig = {
@@ -275,7 +296,8 @@ function setupImp(model: Model): void {
 			typeIs(separationAttribute, "number")
 				? separationAttribute
 				: DEFAULT_IMP_MIN_SEPARATION,
-		raycastParams,
+		floor,
+		obstacleParams,
 	};
 
 	wanderRigs.set(model, rig);
@@ -291,24 +313,26 @@ function scanForImps(): void {
 	});
 }
 
-scanForImps();
-Workspace.DescendantAdded.Connect((descendant) => {
-	task.defer(() => {
-		if (descendant.IsA("Model") && isImpModel(descendant)) {
-			setupImp(descendant);
+if (ENABLE_IMP_WANDERING) {
+	scanForImps();
+	Workspace.DescendantAdded.Connect((descendant) => {
+		task.defer(() => {
+			if (descendant.IsA("Model") && isImpModel(descendant)) {
+				setupImp(descendant);
+			}
+		});
+	});
+
+	Workspace.DescendantRemoving.Connect((descendant) => {
+		if (descendant.IsA("Model")) {
+			const rig = wanderRigs.get(descendant);
+			rig?.runningConnection?.Disconnect();
+			rig?.diedConnection?.Disconnect();
+			rig?.runTrack?.Stop(0);
+			rig?.deathTrack?.Stop(0);
+			rig?.runTrack?.Destroy();
+			rig?.deathTrack?.Destroy();
+			wanderRigs.delete(descendant);
 		}
 	});
-});
-
-Workspace.DescendantRemoving.Connect((descendant) => {
-	if (descendant.IsA("Model")) {
-		const rig = wanderRigs.get(descendant);
-		rig?.runningConnection?.Disconnect();
-		rig?.diedConnection?.Disconnect();
-		rig?.runTrack?.Stop(0);
-		rig?.deathTrack?.Stop(0);
-		rig?.runTrack?.Destroy();
-		rig?.deathTrack?.Destroy();
-		wanderRigs.delete(descendant);
-	}
-});
+}

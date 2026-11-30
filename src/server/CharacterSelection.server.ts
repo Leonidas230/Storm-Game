@@ -1,9 +1,13 @@
 const Players = game.GetService("Players");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");
 const AssetService = game.GetService("AssetService");
+const RunService = game.GetService("RunService");
 const ServerStorage = game.GetService("ServerStorage");
 const Workspace = game.GetService("Workspace");
 
+const RAIN_ARROW_ASSET_ID = 86369191745008;
+const RAIN_ARROW_SPEED = 250;
+const RAIN_ARROW_LIFETIME = 15;
 const RIG_CHARACTERS = {
 	Rage: { assetId: 86906253861216 },
 	Flood: { assetId: 116034060175659 },
@@ -14,13 +18,24 @@ const TEST_RIG_WALK_SPEED = 16;
 const TEST_RIG_SPRINT_SPEED = 40;
 
 const characterLoadouts = [
-	{ character: "Rage", weapon: "Fists", damage: 35, range: 6, cooldown: 1 },
-	{ character: "Flood", weapon: "Sword", damage: 30, range: 8, cooldown: 0.7 },
-	{ character: "Rain", weapon: "Bow", damage: 35, range: 250, cooldown: 1 },
+	{ character: "Rage", weapon: "Fists", damage: 45, range: 6, cooldown: 0.6 },
+	{ character: "Flood", weapon: "Sword", damage: 28, range: 12, cooldown: 0.3 },
+	{ character: "Rain", weapon: "Bow", damage: 10, range: 250, cooldown: 0.1 },
 ];
-const RAGE_HITBOX_ACTIVE_TIME = 0.2;
-const RAGE_HITBOX_SAMPLE_INTERVAL = 0.05;
-const RAGE_HITBOX_VISUAL_TIME = 4;
+const MELEE_HITBOX_ACTIVE_TIME = 0.2;
+const MELEE_HITBOX_SAMPLE_INTERVAL = 0.05;
+const MELEE_HITBOX_VISUAL_TIME = 4;
+
+interface ArrowProjectile {
+	player: Player;
+	direction: Vector3;
+	damage: number;
+	expiresAt: number;
+	raycastParams: RaycastParams;
+}
+
+const arrowProjectiles = new Map<Model, ArrowProjectile>();
+let arrowTemplate: Model | undefined;
 
 function getOrCreateRemoteEvent(name: string): RemoteEvent {
 	const existing = ReplicatedStorage.FindFirstChild(name);
@@ -395,7 +410,7 @@ function restorePlayerAvatar(player: Player, currentCharacter: Model): void {
 	originalCharacters.delete(player);
 }
 
-function removePlayerWeapons(player: Player): void {
+function removePlayerWeaponTools(player: Player): void {
 	const backpack = player.FindFirstChildOfClass("Backpack");
 	const character = player.Character;
 	const containers: Instance[] = [];
@@ -416,97 +431,6 @@ function removePlayerWeapons(player: Player): void {
 	});
 }
 
-function addWeldedPart(
-	tool: Tool,
-	handle: BasePart,
-	name: string,
-	size: Vector3,
-	offset: Vector3,
-	color: Color3,
-): void {
-	const part = new Instance("Part");
-	part.Name = name;
-	part.Size = size;
-	part.CFrame = handle.CFrame.mul(new CFrame(offset));
-	part.Color = color;
-	part.Material = Enum.Material.Metal;
-	part.CanCollide = false;
-	part.Massless = true;
-	part.Parent = tool;
-
-	const weld = new Instance("WeldConstraint");
-	weld.Part0 = handle;
-	weld.Part1 = part;
-	weld.Parent = part;
-}
-
-function createWeapon(loadout: (typeof characterLoadouts)[number]): Tool {
-	const tool = new Instance("Tool");
-	tool.Name = loadout.weapon;
-	tool.ToolTip = `${loadout.character} - ${loadout.weapon}`;
-	tool.CanBeDropped = false;
-	tool.RequiresHandle = true;
-
-	const handle = new Instance("Part");
-	handle.Name = "Handle";
-	handle.Size = new Vector3(0.3, 1, 0.3);
-	handle.Color = loadout.weapon === "Sword" ? Color3.fromRGB(90, 65, 45) : Color3.fromRGB(115, 80, 48);
-	handle.Material = Enum.Material.Wood;
-	handle.CanCollide = false;
-	handle.Massless = true;
-	handle.Parent = tool;
-
-	if (loadout.weapon === "Sword") {
-		addWeldedPart(
-			tool,
-			handle,
-			"Blade",
-			new Vector3(0.2, 2.4, 0.35),
-			new Vector3(0, 1.6, 0),
-			Color3.fromRGB(205, 220, 235),
-		);
-	} else {
-		addWeldedPart(
-			tool,
-			handle,
-			"UpperBow",
-			new Vector3(0.2, 1.7, 0.2),
-			new Vector3(0.45, 0.5, 0),
-			Color3.fromRGB(139, 94, 55),
-		);
-		addWeldedPart(
-			tool,
-			handle,
-			"LowerBow",
-			new Vector3(0.2, 1.7, 0.2),
-			new Vector3(-0.45, 0.5, 0),
-			Color3.fromRGB(139, 94, 55),
-		);
-	}
-
-	return tool;
-}
-
-function equipSelectedWeapon(player: Player): void {
-	const selectedCharacter = player.GetAttribute("SelectedCharacter");
-	if (!typeIs(selectedCharacter, "string")) {
-		return;
-	}
-
-	const loadout = findLoadout(selectedCharacter);
-	if (!loadout) {
-		warn(`No character loadout found for ${selectedCharacter}.`);
-		return;
-	}
-
-	const backpack = player.FindFirstChildOfClass("Backpack") ?? player.WaitForChild("Backpack");
-	removePlayerWeapons(player);
-	if (loadout.weapon === "Fists") {
-		return;
-	}
-	createWeapon(loadout).Parent = backpack;
-}
-
 function getAttackOrigin(character: Model): CFrame | undefined {
 	const head = character.FindFirstChild("Head");
 	if (head?.IsA("BasePart")) {
@@ -519,27 +443,160 @@ function getAttackOrigin(character: Model): CFrame | undefined {
 	}
 }
 
-function createArrowTrail(origin: Vector3, endpoint: Vector3): void {
-	const distance = origin.sub(endpoint).Magnitude;
-	if (distance <= 0) {
+function getArrowChest(character: Model): BasePart | undefined {
+	for (const partName of ["Chest", "UpperTorso", "Torso", "LowerTorso", "HumanoidRootPart", "Head"]) {
+		const part = character.FindFirstChild(partName, true);
+		if (part?.IsA("BasePart")) {
+			return part;
+		}
+	}
+}
+
+function findArrowModel(instance: Instance): Model | undefined {
+	if (instance.IsA("Model") && instance.GetDescendants().some((child) => child.IsA("BasePart"))) {
+		return instance;
+	}
+
+	for (const child of instance.GetChildren()) {
+		const model = findArrowModel(child);
+		if (model) {
+			return model;
+		}
+	}
+}
+
+function configureArrowModel(model: Model): void {
+	model.GetDescendants().forEach((descendant) => {
+		if (descendant.IsA("BaseScript") || descendant.IsA("ModuleScript")) {
+			descendant.Destroy();
+		} else if (descendant.IsA("BasePart")) {
+			descendant.Anchored = true;
+			descendant.CanCollide = false;
+			descendant.CanTouch = false;
+			descendant.CanQuery = false;
+			descendant.Massless = true;
+		}
+	});
+}
+
+function loadArrowTemplate(): void {
+	const [success, asset] = pcall(() => AssetService.LoadAssetAsync(RAIN_ARROW_ASSET_ID));
+	if (!success) {
+		warn(`Failed to load Rain arrow asset ${RAIN_ARROW_ASSET_ID}: ${tostring(asset)}`);
+		return;
+	}
+	if (!asset) {
+		warn(`Rain arrow asset ${RAIN_ARROW_ASSET_ID} was not available.`);
 		return;
 	}
 
-	const trail = new Instance("Part");
-	trail.Name = "ArrowTrail";
-	trail.Size = new Vector3(0.12, 0.12, distance);
-	trail.CFrame = CFrame.lookAt(origin, endpoint).mul(new CFrame(0, 0, -distance / 2));
-	trail.Color = Color3.fromRGB(220, 200, 150);
-	trail.Material = Enum.Material.Metal;
-	trail.Anchored = true;
-	trail.CanCollide = false;
-	trail.Parent = Workspace;
-	task.delay(0.12, () => trail.Destroy());
+	const arrowModel = findArrowModel(asset);
+	if (!arrowModel) {
+		asset.Destroy();
+		warn(`Rain arrow asset ${RAIN_ARROW_ASSET_ID} has no model containing BaseParts.`);
+		return;
+	}
+
+	configureArrowModel(arrowModel);
+	arrowModel.Name = "RainArrowTemplate";
+	arrowModel.Parent = ServerStorage;
+	if (arrowModel !== asset) {
+		asset.Destroy();
+	}
+	arrowTemplate = arrowModel;
 }
 
-function showRageHitbox(hitboxCFrame: CFrame, hitboxSize: Vector3): void {
+function findImpFromHit(instance: Instance): Model | undefined {
+	let candidate: Instance | undefined = instance;
+	while (candidate && candidate !== Workspace) {
+		if (candidate.IsA("Model") && candidate.Name.match("^IMP_").size() > 0) {
+			return candidate;
+		}
+		candidate = candidate.Parent;
+	}
+}
+
+function recordImpDamage(imp: Model | undefined, player: Player): void {
+	if (imp) {
+		imp.SetAttribute("LastDamagingUserId", player.UserId);
+	}
+}
+
+function fireArrow(
+	player: Player,
+	character: Model,
+	origin: Vector3,
+	direction: Vector3,
+	damage: number,
+): void {
+	if (!arrowTemplate) {
+		warn(`Cannot fire Rain's arrow because asset ${RAIN_ARROW_ASSET_ID} did not load.`);
+		return;
+	}
+
+	const arrow = arrowTemplate.Clone();
+	arrow.Name = "RainArrow";
+	placeArrow(arrow, origin, direction);
+	arrow.Parent = Workspace;
+
+	const raycastParams = new RaycastParams();
+	raycastParams.FilterType = Enum.RaycastFilterType.Exclude;
+	raycastParams.FilterDescendantsInstances = [character, arrow];
+	arrowProjectiles.set(arrow, {
+		player,
+		direction,
+		damage,
+		expiresAt: os.clock() + RAIN_ARROW_LIFETIME,
+		raycastParams,
+	});
+}
+
+function placeArrow(arrow: Model, position: Vector3, direction: Vector3): void {
+	const [boundingBox] = arrow.GetBoundingBox();
+	const pivotOffset = arrow.GetPivot().ToObjectSpace(boundingBox);
+	const targetFrame = CFrame.lookAt(position, position.add(direction)).mul(
+		CFrame.Angles(math.rad(-90), 0, 0),
+	);
+	arrow.PivotTo(targetFrame.mul(pivotOffset.Inverse()));
+}
+
+function updateArrowProjectiles(deltaTime: number): void {
+	const now = os.clock();
+	arrowProjectiles.forEach((projectile, arrow) => {
+		if (!arrow.Parent || now >= projectile.expiresAt) {
+			arrow.Destroy();
+			arrowProjectiles.delete(arrow);
+			return;
+		}
+
+		const [boundingBox] = arrow.GetBoundingBox();
+		const start = boundingBox.Position;
+		const displacement = projectile.direction.mul(RAIN_ARROW_SPEED * deltaTime);
+		const result = Workspace.Raycast(start, displacement, projectile.raycastParams);
+		if (result) {
+			placeArrow(arrow, result.Position, projectile.direction);
+			const imp = findImpFromHit(result.Instance);
+			const humanoid = imp?.FindFirstChildWhichIsA("Humanoid", true);
+			if (humanoid && humanoid.Health > 0) {
+				recordImpDamage(imp, projectile.player);
+				humanoid.TakeDamage(projectile.damage);
+			}
+			arrow.Destroy();
+			arrowProjectiles.delete(arrow);
+			return;
+		}
+
+		const nextPosition = start.add(displacement);
+		placeArrow(arrow, nextPosition, projectile.direction);
+	});
+}
+
+loadArrowTemplate();
+RunService.Heartbeat.Connect(updateArrowProjectiles);
+
+function showMeleeHitbox(hitboxCFrame: CFrame, hitboxSize: Vector3): void {
 	const hitbox = new Instance("Part");
-	hitbox.Name = "RageAttackHitbox";
+	hitbox.Name = "MeleeAttackHitbox";
 	hitbox.Size = hitboxSize;
 	hitbox.CFrame = hitboxCFrame;
 	hitbox.Color = Color3.fromRGB(255, 0, 0);
@@ -551,15 +608,16 @@ function showRageHitbox(hitboxCFrame: CFrame, hitboxSize: Vector3): void {
 	hitbox.CanQuery = false;
 	hitbox.CastShadow = false;
 	hitbox.Parent = Workspace;
-	task.delay(RAGE_HITBOX_VISUAL_TIME, () => hitbox.Destroy());
+	task.delay(MELEE_HITBOX_VISUAL_TIME, () => hitbox.Destroy());
 }
 
-function performRageAttack(
+function performMeleeAttack(
 	player: Player,
 	character: Model,
 	root: BasePart,
 	damage: number,
 	range: number,
+	characterName: string,
 ): void {
 	const chest = character.FindFirstChild("Chest", true);
 	const hitboxOrigin = chest?.IsA("BasePart") ? chest : root;
@@ -582,15 +640,15 @@ function performRageAttack(
 
 	task.spawn(() => {
 		while (
-			os.clock() - startedAt < RAGE_HITBOX_ACTIVE_TIME &&
+			os.clock() - startedAt < MELEE_HITBOX_ACTIVE_TIME &&
 			root.Parent &&
 			player.Character === character &&
-			player.GetAttribute("SelectedCharacter") === "Rage"
+			player.GetAttribute("SelectedCharacter") === characterName
 		) {
 			const hitboxCenter = hitboxOrigin.Position.add(direction.mul(range / 2));
 			const hitboxCFrame = CFrame.lookAt(hitboxCenter, hitboxCenter.add(direction));
 			if (!lastVisualPosition || hitboxCenter.sub(lastVisualPosition).Magnitude > 0.1) {
-				showRageHitbox(hitboxCFrame, hitboxSize);
+				showMeleeHitbox(hitboxCFrame, hitboxSize);
 				lastVisualPosition = hitboxCenter;
 			}
 
@@ -605,22 +663,23 @@ function performRageAttack(
 					!damagedHumanoids.has(humanoid)
 				) {
 					damagedHumanoids.add(humanoid);
+					recordImpDamage(findImpFromHit(part), player);
 					humanoid.TakeDamage(damage);
 				}
 			});
-			task.wait(RAGE_HITBOX_SAMPLE_INTERVAL);
+			task.wait(MELEE_HITBOX_SAMPLE_INTERVAL);
 		}
 	});
 }
 
-function attack(player: Player, weaponName: string, aimDirection: Vector3): void {
+function attack(player: Player, weaponName: string, aimVector: Vector3): void {
 	const selectedCharacter = player.GetAttribute("SelectedCharacter");
 	if (!typeIs(selectedCharacter, "string")) {
 		return;
 	}
 
-	const aimMagnitude = aimDirection.Magnitude;
-	if (aimMagnitude < 0.001 || aimMagnitude > 1_000_000 || aimMagnitude !== aimMagnitude) {
+	const aimMagnitude = aimVector.Magnitude;
+	if (aimMagnitude > 1_000_000 || aimMagnitude !== aimMagnitude) {
 		return;
 	}
 
@@ -630,27 +689,46 @@ function attack(player: Player, weaponName: string, aimDirection: Vector3): void
 		return;
 	}
 
-	if (loadout.weapon !== "Fists") {
-		const equippedTool = character.FindFirstChild(weaponName);
-		const backpackTool = player.FindFirstChildOfClass("Backpack")?.FindFirstChild(weaponName);
-		if (!equippedTool?.IsA("Tool") && !backpackTool?.IsA("Tool")) {
+	const now = os.clock();
+	if (loadout.weapon !== "Bow") {
+		const nextAttack = nextAttackTime.get(player);
+		if (nextAttack !== undefined && now < nextAttack) {
 			return;
 		}
+		nextAttackTime.set(player, now + loadout.cooldown);
 	}
 
-	const now = os.clock();
-	const nextAttack = nextAttackTime.get(player);
-	if (nextAttack !== undefined && now < nextAttack) {
-		return;
-	}
-	nextAttackTime.set(player, now + loadout.cooldown);
-
-	if (loadout.weapon === "Fists") {
+	if (loadout.weapon === "Fists" || loadout.weapon === "Sword") {
 		const root = character.FindFirstChild("HumanoidRootPart", true);
 		if (!root?.IsA("BasePart")) {
 			return;
 		}
-		performRageAttack(player, character, root, loadout.damage, loadout.range);
+		performMeleeAttack(player, character, root, loadout.damage, loadout.range, selectedCharacter);
+		return;
+	}
+
+	if (loadout.weapon === "Bow") {
+		const chest = getArrowChest(character);
+		if (!chest) {
+			warn(`Cannot fire Rain's arrow because ${character.Name} has no chest part.`);
+			return;
+		}
+
+		const directionFromChest = aimVector.sub(chest.Position);
+		const directionMagnitude = directionFromChest.Magnitude;
+		if (
+			directionMagnitude < 0.001 ||
+			directionMagnitude > 1_000_000 ||
+			directionMagnitude !== directionMagnitude
+		) {
+			return;
+		}
+
+		const direction = directionFromChest.Unit;
+		const arrowRadius = arrowTemplate ? arrowTemplate.GetExtentsSize().Magnitude / 2 : 0;
+		const spawnOffset = chest.Size.Magnitude / 2 + arrowRadius + 0.1;
+		const origin = chest.Position.add(direction.mul(spawnOffset));
+		fireArrow(player, character, origin, direction, loadout.damage);
 		return;
 	}
 
@@ -660,16 +738,16 @@ function attack(player: Player, weaponName: string, aimDirection: Vector3): void
 	}
 
 	const origin = originFrame.Position;
-	const direction = aimDirection.Unit;
+	if (aimMagnitude < 0.001) {
+		return;
+	}
+	const direction = aimVector.Unit;
+
 	const raycastParams = new RaycastParams();
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude;
 	raycastParams.FilterDescendantsInstances = [character];
 
 	const result = Workspace.Raycast(origin, direction.mul(loadout.range), raycastParams);
-	if (loadout.weapon === "Bow") {
-		createArrowTrail(origin, result ? result.Position : origin.add(direction.mul(loadout.range)));
-	}
-
 	if (!result) {
 		return;
 	}
@@ -681,6 +759,7 @@ function attack(player: Player, weaponName: string, aimDirection: Vector3): void
 
 	const humanoid = target.FindFirstChildOfClass("Humanoid");
 	if (humanoid && humanoid.Health > 0) {
+		recordImpDamage(findImpFromHit(result.Instance), player);
 		humanoid.TakeDamage(loadout.damage);
 	}
 }
@@ -701,15 +780,15 @@ selectionEvent.OnServerEvent.Connect((player, characterName) => {
 			restorePlayerAvatar(player, currentCharacter);
 		}
 	}
-	equipSelectedWeapon(player);
+	removePlayerWeaponTools(player);
 });
 
-abilityEvent.OnServerEvent.Connect((player, weaponName, aimDirection) => {
-	if (!typeIs(weaponName, "string") || !typeIs(aimDirection, "Vector3")) {
+abilityEvent.OnServerEvent.Connect((player, weaponName, aimVector) => {
+	if (!typeIs(weaponName, "string") || !typeIs(aimVector, "Vector3")) {
 		return;
 	}
 
-	attack(player, weaponName, aimDirection);
+	attack(player, weaponName, aimVector);
 });
 
 sprintEvent.OnServerEvent.Connect((player, isSprinting) => {
@@ -756,7 +835,7 @@ Players.PlayerAdded.Connect((player) => {
 			if (rigCharacter) {
 				replaceWithTestRig(player, character, rigCharacter);
 			}
-			equipSelectedWeapon(player);
+			removePlayerWeaponTools(player);
 		});
 	});
 });
