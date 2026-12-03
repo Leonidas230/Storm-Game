@@ -6,16 +6,17 @@ const selectionArtwork = "rbxassetid://96572842020554";
 const existingMenu = playerGui.FindFirstChild("StormMenu");
 if (existingMenu) {
 	existingMenu.Destroy();
+	
 }
 
-const screenGui = new Instance("ScreenGui");
+const screenGui = new Instance("ScreenGui"); //ScreenGui to hold the character selection UI
 screenGui.Name = "StormMenu";
 screenGui.IgnoreGuiInset = true;
 screenGui.ResetOnSpawn = false;
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling;
 screenGui.Parent = playerGui;
 
-const artwork = new Instance("ImageLabel");
+const artwork = new Instance("ImageLabel"); //ImageLabel to display the character selection artwork
 artwork.Name = "CharacterSelectionArtwork";
 artwork.Size = UDim2.fromScale(1, 1);
 artwork.BackgroundTransparency = 1;
@@ -47,7 +48,7 @@ const buttonSize = viewportSize
 	: 180;
 const characterButtons: ImageButton[] = [];
 
-const openSelectionButton = new Instance("ImageButton");
+const openSelectionButton = new Instance("ImageButton"); //Button to open the character selection UI
 openSelectionButton.Name = "OpenCharacterSelectionButton";
 openSelectionButton.Position = UDim2.fromOffset(130, 80);
 openSelectionButton.Size = UDim2.fromOffset(120, 120);
@@ -87,7 +88,7 @@ characters.forEach((character, index) => {
 		player.CameraMaxZoomDistance = 12;
 	});
 });
-
+// Connect the open selection button to show the character selection UI
 openSelectionButton.Activated.Connect(() => {
 	artwork.Image = selectionArtwork;
 	characterButtons.forEach((button) => {
@@ -95,3 +96,4 @@ openSelectionButton.Activated.Connect(() => {
 	});
 	openSelectionButton.Visible = false;
 });
+
