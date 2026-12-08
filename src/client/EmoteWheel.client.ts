@@ -1,3 +1,6 @@
+/**
+ * Client UI script implementing the radial emote wheel (toggled with F) that plays emote animations and triggers emote songs.
+ */
 import { EMOTES } from "../shared/Emotes";
 
 const Players = game.GetService("Players");
@@ -80,7 +83,7 @@ selectedEmote.Position = UDim2.fromOffset(12, 72);
 selectedEmote.Size = new UDim2(1, -24, 0, 44);
 selectedEmote.BackgroundTransparency = 1;
 selectedEmote.Font = Enum.Font.GothamBold;
-selectedEmote.Text = "Elige un emote";
+selectedEmote.Text = "Choose an emote";
 selectedEmote.TextColor3 = Color3.fromRGB(245, 248, 255);
 selectedEmote.TextSize = 16;
 selectedEmote.TextWrapped = true;
@@ -93,7 +96,7 @@ hint.Position = UDim2.fromOffset(12, 126);
 hint.Size = new UDim2(1, -24, 0, 24);
 hint.BackgroundTransparency = 1;
 hint.Font = Enum.Font.Gotham;
-hint.Text = "F o ESC para cerrar";
+hint.Text = "F or ESC to close";
 hint.TextColor3 = Color3.fromRGB(170, 182, 203);
 hint.TextSize = 12;
 hint.ZIndex = 3;
@@ -174,19 +177,32 @@ function stopActiveEmote(): void {
 }
 
 function openWheel(): void {
+	player.SetAttribute("ActiveWheel", "Emote");
 	previousMouseBehavior = UserInputService.MouseBehavior;
 	previousMouseIconEnabled = UserInputService.MouseIconEnabled;
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default;
 	UserInputService.MouseIconEnabled = true;
-	selectedEmote.Text = "Elige un emote";
+	selectedEmote.Text = "Choose an emote";
 	backdrop.Visible = true;
 }
 
 function closeWheel(): void {
+	if (!backdrop.Visible) {
+		return;
+	}
 	backdrop.Visible = false;
 	UserInputService.MouseBehavior = previousMouseBehavior;
 	UserInputService.MouseIconEnabled = previousMouseIconEnabled;
+	if (player.GetAttribute("ActiveWheel") === "Emote") {
+		player.SetAttribute("ActiveWheel", undefined);
+	}
 }
+
+player.GetAttributeChangedSignal("ActiveWheel").Connect(() => {
+	if (backdrop.Visible && player.GetAttribute("ActiveWheel") !== "Emote") {
+		closeWheel();
+	}
+});
 
 function playEmote(emote: (typeof EMOTES)[number]): void {
 	const character = player.Character;

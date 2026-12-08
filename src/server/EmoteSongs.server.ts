@@ -1,3 +1,6 @@
+/**
+ * Server script handling PlayEmoteSong remote requests, playing looped emote audio on characters and stopping it on movement or jump.
+ */
 import { EMOTES } from "../shared/Emotes";
 
 const Players = game.GetService("Players");
@@ -85,7 +88,7 @@ playEmoteSong.OnServerEvent.Connect((player, emoteName) => {
 	const sound = new Instance("Sound");
 	sound.Name = "EmoteSong";
 	sound.SoundId = `rbxassetid://${emote.songId}`;
-	sound.Volume = 0.8;
+	sound.Volume = 0.4;
 	sound.Looped = true;
 	sound.RollOffMaxDistance = 80;
 	sound.EmitterSize = 8;

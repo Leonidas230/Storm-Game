@@ -1,3 +1,6 @@
+/**
+ * Disabled server script that loads imp NPC rig templates and plans/spawns imp placements across the main floor.
+ */
 import { getFloorSurfaceLayout, getFloorSurfacePosition } from "./FloorSurface";
 
 const AssetService = game.GetService("AssetService");
@@ -12,6 +15,7 @@ const SPAWN_GRID_LAYOUT_ATTEMPTS = 100;
 const IMP_ROOT_CLEARANCE = 4;
 const FALLBACK_MINIMUM_SPACING = 8;
 
+/** Planned world spawn positions, marker positions, and spacing calculated for imp placement. */
 interface ImpSpawnPlan {
 	positions: Vector3[];
 	markerPositions: Vector3[];

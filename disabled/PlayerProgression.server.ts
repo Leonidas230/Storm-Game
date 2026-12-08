@@ -1,4 +1,7 @@
 // Temporarily disabled; kept here so the progression system can be restored later.
+/**
+ * Disabled server script managing player leaderstats (Level, XP, Horns, Kills), imp kill rewards, and DataStore persistence.
+ */
 const DataStoreService = game.GetService("DataStoreService");
 const Players = game.GetService("Players");
 const Workspace = game.GetService("Workspace");
@@ -9,6 +12,7 @@ const IMP_KILL_REWARD = 1;
 const XP_PER_LEVEL = 100;
 const PROGRESS_DATASTORE_NAME = "StormPlayerProgress_v1";
 
+/** Live leaderstats references and DataStore synchronization state for a connected player. */
 interface PlayerProgress {
 	level: IntValue;
 	xp: IntValue;
@@ -21,6 +25,7 @@ interface PlayerProgress {
 	pendingKills: number;
 }
 
+/** Deserialized DataStore payload shape for a player's saved progression stats. */
 interface SavedPlayerProgress {
 	Level?: unknown;
 	XP?: unknown;

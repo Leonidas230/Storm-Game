@@ -1,3 +1,8 @@
+/**
+ * Defines the shared emote catalog used by the client emote wheel and server emote song handler.
+ */
+
+/** Metadata for a playable emote, pairing its name with animation and audio asset IDs. */
 export interface EmoteDefinition {
 	name: string;
 	animationId: string;

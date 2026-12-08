@@ -1,3 +1,6 @@
+/**
+ * Client UI script that displays and updates the flight dive charge progress bar based on character attributes.
+ */
 const player = game.GetService("Players").LocalPlayer;
 const playerGui = player.WaitForChild("PlayerGui") as PlayerGui;
 

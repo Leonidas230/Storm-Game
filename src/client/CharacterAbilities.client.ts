@@ -1,3 +1,8 @@
+/**
+ * Client script handling left-click ability activation, triggering local attack animations and firing UseCharacterAbility to the server.
+ */
+import { getPvpAreaPart } from "../shared/PvpArea";
+
 const player = game.GetService("Players").LocalPlayer;
 const replicatedStorage = game.GetService("ReplicatedStorage");
 const UserInputService = game.GetService("UserInputService");
@@ -27,7 +32,12 @@ function useAbility(weaponName: string): void {
 		const mouseRay = camera.ScreenPointToRay(mouseLocation.X, mouseLocation.Y);
 		const raycastParams = new RaycastParams();
 		raycastParams.FilterType = Enum.RaycastFilterType.Exclude;
-		raycastParams.FilterDescendantsInstances = player.Character ? [player.Character] : [];
+		const filterInstances: Instance[] = player.Character ? [player.Character] : [];
+		const pvpArea = getPvpAreaPart();
+		if (pvpArea && !pvpArea.CanCollide) {
+			filterInstances.push(pvpArea);
+		}
+		raycastParams.FilterDescendantsInstances = filterInstances;
 		const result = Workspace.Raycast(
 			mouseRay.Origin,
 			mouseRay.Direction.mul(BOW_AIM_RAY_LENGTH),

@@ -1,11 +1,18 @@
+/**
+ * Utility module for computing floor surface axes, playable radii, and conversions between 2D surface coordinates and 3D world positions.
+ */
+
+/** Local axis of a BasePart that acts as the surface normal for floor placement. */
 export type FloorSurfaceAxis = "X" | "Y" | "Z";
 
+/** Describes the orientation, usable radius, and normal direction of a floor part's top surface. */
 export interface FloorSurfaceLayout {
 	axis: FloorSurfaceAxis;
 	radius: number;
 	normalSign: number;
 }
 
+/** Two-dimensional local coordinates on a floor surface plane. */
 export interface FloorSurfaceCoordinates {
 	x: number;
 	z: number;

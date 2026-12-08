@@ -1,3 +1,6 @@
+/**
+ * Client flight controller handling double-tap Space flight toggling, directional physics flight, dive charging, aiming markers, and landing recovery.
+ */
 const player = game.GetService("Players").LocalPlayer;
 const ContextActionService = game.GetService("ContextActionService");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");
@@ -69,6 +72,27 @@ function findCharacterRoot(character: Model): BasePart | undefined {
 	return character.PrimaryPart;
 }
 
+function getChargeLandingFloor(): BasePart | undefined {
+	const floor2 = Workspace.FindFirstChild("MainFloor2", true);
+	if (floor2?.IsA("BasePart")) {
+		return floor2;
+	}
+	return Workspace.FindFirstChild("MainFloor", true)?.IsA("BasePart")
+		? (Workspace.FindFirstChild("MainFloor", true) as BasePart)
+		: undefined;
+}
+
+function isChargeLandingFloor(instance: Instance, floor: BasePart): boolean {
+	let candidate: Instance | undefined = instance;
+	while (candidate) {
+		if (candidate === floor) {
+			return true;
+		}
+		candidate = candidate.Parent;
+	}
+	return false;
+}
+
 function grounded(): boolean {
 	if (!humanoid) {
 		return false;
@@ -104,6 +128,11 @@ function updateLandingTarget(camera: Camera): Vector3 | undefined {
 	if (!activeCharacter || !root) {
 		return;
 	}
+	const landingFloor = getChargeLandingFloor();
+	if (!landingFloor) {
+		return;
+	}
+	const chargeLandingFloor: BasePart = landingFloor;
 
 	const currentRootPosition = root.Position;
 	const ignoredInstances: Instance[] = [activeCharacter];
@@ -127,11 +156,15 @@ function updateLandingTarget(camera: Camera): Vector3 | undefined {
 			math.max(aimPoint.Y, currentRootPosition.Y) + AIM_RAY_LENGTH,
 			z,
 		);
-		return Workspace.Raycast(
+		const groundResult = Workspace.Raycast(
 			groundOrigin,
 			new Vector3(0, -AIM_RAY_LENGTH * 3, 0),
 			landingRaycastParams,
-		)?.Position;
+		);
+		if (!groundResult || !isChargeLandingFloor(groundResult.Instance, chargeLandingFloor)) {
+			return;
+		}
+		return groundResult.Position;
 	}
 
 	let target = findGroundAt(aimPoint.X, aimPoint.Z);

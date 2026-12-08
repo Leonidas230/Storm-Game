@@ -1,3 +1,6 @@
+/**
+ * Client script registering the Rage character rig and its animation asset IDs with the shared animation controller.
+ */
 import { configureCharacterAnimations } from "./CharacterAnimationController";
 
 configureCharacterAnimations({
@@ -16,6 +19,7 @@ configureCharacterAnimations({
 		left: "rbxassetid://113638609149405",
 		right: "rbxassetid://84562601840746",
 		attack: "rbxassetid://82865404544711",
+		dive: "rbxassetid://96039797178625",
 	},
 	attacks: [
 		"rbxassetid://109438819892404",

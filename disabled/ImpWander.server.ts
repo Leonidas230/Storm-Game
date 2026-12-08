@@ -1,3 +1,6 @@
+/**
+ * Disabled server script managing imp NPC collision groups, animations, and autonomous wandering across the floor.
+ */
 import {
 	getFloorSurfaceCoordinates,
 	getFloorSurfaceLayout,
@@ -19,6 +22,7 @@ const IMP_RUN_ANIMATION_ID = 80445894671760;
 const IMP_DEATH_ANIMATION_ID = 134629653217268;
 const ENABLE_IMP_WANDERING = false;
 
+/** Runtime state, animations, and event connections for an imp NPC managed by the wander controller. */
 interface WanderRig {
 	model: Model;
 	humanoid: Humanoid;

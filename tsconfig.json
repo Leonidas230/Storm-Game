@@ -11,5 +11,5 @@
     "strict": true,
     "typeRoots": ["node_modules/@rbxts"]
   },
-  "include": ["src", "disabled/ImpSpawner.server.ts", "disabled/ImpWander.server.ts", "disabled/FloorSurface.ts"]
+  "include": ["src"]
 }

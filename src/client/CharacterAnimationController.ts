@@ -1,3 +1,6 @@
+/**
+ * Shared client animation controller that loads character movement, flight, hit, and attack tracks and binds sprint input.
+ */
 const ContextActionService = game.GetService("ContextActionService");
 const ContentProvider = game.GetService("ContentProvider");
 const Players = game.GetService("Players");
@@ -5,6 +8,7 @@ const ReplicatedStorage = game.GetService("ReplicatedStorage");
 const RunService = game.GetService("RunService");
 const Workspace = game.GetService("Workspace");
 
+/** Animation asset IDs and rig metadata required to configure a playable character's animations. */
 export interface CharacterAnimationConfig {
 	characterName: "Rage" | "Flood" | "Rain";
 	rigAssetId: number;
@@ -21,10 +25,12 @@ export interface CharacterAnimationConfig {
 		left: string;
 		right: string;
 		attack: string;
+		dive: string;
 	};
 	attacks: string[];
 }
 
+/** Preloaded directional and attack animation tracks used while flying. */
 interface FlightAnimationTracks {
 	idle?: AnimationTrack;
 	forward?: AnimationTrack;
@@ -32,8 +38,10 @@ interface FlightAnimationTracks {
 	left?: AnimationTrack;
 	right?: AnimationTrack;
 	attack?: AnimationTrack;
+	dive?: AnimationTrack;
 }
 
+/** Complete set of loaded AnimationTracks for a character's grounded, aerial, and combat states. */
 interface CharacterAnimationTracks {
 	idle?: AnimationTrack;
 	walk?: AnimationTrack;
@@ -86,6 +94,7 @@ function stopAllTracks(tracks: CharacterAnimationTracks): void {
 	stopTrack(tracks.flight.left);
 	stopTrack(tracks.flight.right);
 	stopTrack(tracks.flight.attack);
+	stopTrack(tracks.flight.dive);
 	tracks.attacks.forEach((track) => track.Stop(0.1));
 
 	tracks.idle?.Destroy();
@@ -100,6 +109,7 @@ function stopAllTracks(tracks: CharacterAnimationTracks): void {
 	tracks.flight.left?.Destroy();
 	tracks.flight.right?.Destroy();
 	tracks.flight.attack?.Destroy();
+	tracks.flight.dive?.Destroy();
 	tracks.attacks.forEach((track) => track.Destroy());
 }
 
@@ -117,6 +127,7 @@ function loadCharacterTracks(animator: Animator, config: CharacterAnimationConfi
 		left: loadTrack(animator, config.flight.left),
 		right: loadTrack(animator, config.flight.right),
 		attack: loadTrack(animator, config.flight.attack),
+		dive: loadTrack(animator, config.flight.dive),
 	};
 	const attacks: AnimationTrack[] = [];
 	config.attacks.forEach((animationId) => {
@@ -163,6 +174,7 @@ function loadCharacterTracks(animator: Animator, config: CharacterAnimationConfi
 	setFlightTrack(flight.left, Enum.AnimationPriority.Action);
 	setFlightTrack(flight.right, Enum.AnimationPriority.Action);
 	setFlightTrack(flight.attack, Enum.AnimationPriority.Action4);
+	setFlightTrack(flight.dive, Enum.AnimationPriority.Action4);
 	attacks.forEach((track) => {
 		track.Looped = false;
 		track.Priority = Enum.AnimationPriority.Action4;
@@ -185,6 +197,7 @@ export function configureCharacterAnimations(config: CharacterAnimationConfig): 
 	let flightActiveConnection: RBXScriptConnection | undefined;
 	let flightDirectionConnection: RBXScriptConnection | undefined;
 	let flightAttackConnection: RBXScriptConnection | undefined;
+	let flightDiveConnection: RBXScriptConnection | undefined;
 	let brakingConnection: RBXScriptConnection | undefined;
 	let cameraConnection: RBXScriptConnection | undefined;
 	let isSprinting = false;
@@ -205,6 +218,7 @@ export function configureCharacterAnimations(config: CharacterAnimationConfig): 
 		flightActiveConnection?.Disconnect();
 		flightDirectionConnection?.Disconnect();
 		flightAttackConnection?.Disconnect();
+		flightDiveConnection?.Disconnect();
 		brakingConnection?.Disconnect();
 		cameraConnection?.Disconnect();
 		runningConnection = undefined;
@@ -215,6 +229,7 @@ export function configureCharacterAnimations(config: CharacterAnimationConfig): 
 		flightActiveConnection = undefined;
 		flightDirectionConnection = undefined;
 		flightAttackConnection = undefined;
+		flightDiveConnection = undefined;
 		brakingConnection = undefined;
 		cameraConnection = undefined;
 	}
@@ -284,12 +299,26 @@ export function configureCharacterAnimations(config: CharacterAnimationConfig): 
 		}
 		if (activeCharacter.GetAttribute("FlightActive") !== true) {
 			activeFlightTrack?.Stop(0.15);
+			tracks.flight.dive?.Stop(0.15);
 			activeFlightTrack = undefined;
 			return;
 		}
 
 		stopGroundTracks();
+		if (activeCharacter.GetAttribute("FlyDiveActive") === true) {
+			activeFlightTrack?.Stop(0.15);
+			activeFlightTrack = tracks.flight.dive;
+			if (activeFlightTrack && !activeFlightTrack.IsPlaying) {
+				activeFlightTrack.Play(0.15);
+			}
+			if (!activeFlightTrack) {
+				warn(`${config.characterName} dive animation did not load.`);
+			}
+			return;
+		}
+
 		if (activeCharacter.GetAttribute("FlyChargeActive") === true) {
+			tracks.flight.dive?.Stop(0.15);
 			activeFlightTrack?.Stop(0.15);
 			activeFlightTrack = tracks.flight.attack;
 			if (activeFlightTrack && !activeFlightTrack.IsPlaying) {
@@ -302,6 +331,7 @@ export function configureCharacterAnimations(config: CharacterAnimationConfig): 
 		}
 
 		tracks.flight.attack?.Stop(0.15);
+		tracks.flight.dive?.Stop(0.15);
 		const direction = activeCharacter.GetAttribute("FlightDirection");
 		const nextTrack =
 			direction === "forward"
@@ -453,6 +483,9 @@ export function configureCharacterAnimations(config: CharacterAnimationConfig): 
 				.Connect(updateFlightAnimation);
 			flightAttackConnection = character
 				.GetAttributeChangedSignal("FlyChargeActive")
+				.Connect(updateFlightAnimation);
+			flightDiveConnection = character
+				.GetAttributeChangedSignal("FlyDiveActive")
 				.Connect(updateFlightAnimation);
 
 			const root = character.FindFirstChild("HumanoidRootPart", true);

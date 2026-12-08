@@ -1,3 +1,8 @@
+/**
+ * Server script managing character selection (Rage, Flood, Rain), custom rig spawning, sprinting, and server-validated melee/arrow combat.
+ */
+import { getPvpAreaPart, isPlayerInPvpArea } from "../shared/PvpArea";
+
 const Players = game.GetService("Players");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");
 const AssetService = game.GetService("AssetService");
@@ -26,6 +31,7 @@ const MELEE_HITBOX_ACTIVE_TIME = 0.2;
 const MELEE_HITBOX_SAMPLE_INTERVAL = 0.05;
 const MELEE_HITBOX_VISUAL_TIME = 4;
 
+/** State for an active Rain bow arrow projectile simulated on the server. */
 interface ArrowProjectile {
 	player: Player;
 	direction: Vector3;
@@ -58,6 +64,7 @@ const abilityEvent = getOrCreateRemoteEvent("UseCharacterAbility");
 const sprintEvent = getOrCreateRemoteEvent("SetCharacterSprint");
 const nextAttackTime = new Map<Player, number>();
 
+/** Valid playable character rig identifiers mapped in RIG_CHARACTERS. */
 type RigCharacterName = keyof typeof RIG_CHARACTERS;
 
 function findRigCharacter(characterName: string): RigCharacterName | undefined {
@@ -522,6 +529,17 @@ function recordImpDamage(imp: Model | undefined, player: Player): void {
 	}
 }
 
+function canDamageModel(attacker: Player, targetModel: Model): boolean {
+	const targetPlayer = Players.GetPlayerFromCharacter(targetModel);
+	if (!targetPlayer) {
+		return true;
+	}
+	if (targetPlayer === attacker) {
+		return false;
+	}
+	return isPlayerInPvpArea(attacker) && isPlayerInPvpArea(targetPlayer);
+}
+
 function fireArrow(
 	player: Player,
 	character: Model,
@@ -541,7 +559,12 @@ function fireArrow(
 
 	const raycastParams = new RaycastParams();
 	raycastParams.FilterType = Enum.RaycastFilterType.Exclude;
-	raycastParams.FilterDescendantsInstances = [character, arrow];
+	const filterInstances: Instance[] = [character, arrow];
+	const pvpArea = getPvpAreaPart();
+	if (pvpArea && !pvpArea.CanCollide) {
+		filterInstances.push(pvpArea);
+	}
+	raycastParams.FilterDescendantsInstances = filterInstances;
 	arrowProjectiles.set(arrow, {
 		player,
 		direction,
@@ -575,11 +598,20 @@ function updateArrowProjectiles(deltaTime: number): void {
 		const result = Workspace.Raycast(start, displacement, projectile.raycastParams);
 		if (result) {
 			placeArrow(arrow, result.Position, projectile.direction);
-			const imp = findImpFromHit(result.Instance);
-			const humanoid = imp?.FindFirstChildWhichIsA("Humanoid", true);
-			if (humanoid && humanoid.Health > 0) {
-				recordImpDamage(imp, projectile.player);
-				humanoid.TakeDamage(projectile.damage);
+			const hitModel = result.Instance.FindFirstAncestorOfClass("Model");
+			const hitPlayer = hitModel ? Players.GetPlayerFromCharacter(hitModel) : undefined;
+			if (hitModel && hitPlayer) {
+				const humanoid = hitModel.FindFirstChildWhichIsA("Humanoid", true);
+				if (humanoid && humanoid.Health > 0 && canDamageModel(projectile.player, hitModel)) {
+					humanoid.TakeDamage(projectile.damage);
+				}
+			} else {
+				const imp = findImpFromHit(result.Instance);
+				const humanoid = imp?.FindFirstChildWhichIsA("Humanoid", true);
+				if (humanoid && humanoid.Health > 0) {
+					recordImpDamage(imp, projectile.player);
+					humanoid.TakeDamage(projectile.damage);
+				}
 			}
 			arrow.Destroy();
 			arrowProjectiles.delete(arrow);
@@ -601,7 +633,7 @@ function showMeleeHitbox(hitboxCFrame: CFrame, hitboxSize: Vector3): void {
 	hitbox.CFrame = hitboxCFrame;
 	hitbox.Color = Color3.fromRGB(255, 0, 0);
 	hitbox.Material = Enum.Material.Neon;
-	hitbox.Transparency = 0.5;
+	hitbox.Transparency = 1;
 	hitbox.Anchored = true;
 	hitbox.CanCollide = false;
 	hitbox.CanTouch = false;
@@ -660,7 +692,8 @@ function performMeleeAttack(
 					target !== character &&
 					humanoid &&
 					humanoid.Health > 0 &&
-					!damagedHumanoids.has(humanoid)
+					!damagedHumanoids.has(humanoid) &&
+					canDamageModel(player, target)
 				) {
 					damagedHumanoids.add(humanoid);
 					recordImpDamage(findImpFromHit(part), player);
@@ -758,7 +791,7 @@ function attack(player: Player, weaponName: string, aimVector: Vector3): void {
 	}
 
 	const humanoid = target.FindFirstChildOfClass("Humanoid");
-	if (humanoid && humanoid.Health > 0) {
+	if (humanoid && humanoid.Health > 0 && canDamageModel(player, target)) {
 		recordImpDamage(findImpFromHit(result.Instance), player);
 		humanoid.TakeDamage(loadout.damage);
 	}
@@ -812,6 +845,11 @@ sprintEvent.OnServerEvent.Connect((player, isSprinting) => {
 });
 
 Players.PlayerAdded.Connect((player) => {
+	const teleportData = player.GetJoinData().TeleportData;
+	if (typeIs(teleportData, "string") && findLoadout(teleportData)) {
+		player.SetAttribute("SelectedCharacter", teleportData);
+	}
+
 	player.CharacterAdded.Connect((character) => {
 		task.defer(() => {
 			if (player.Character !== character) {

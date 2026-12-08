@@ -1,3 +1,6 @@
+/**
+ * Client script registering the Rain character rig and its animation asset IDs with the shared animation controller.
+ */
 import { configureCharacterAnimations } from "./CharacterAnimationController";
 
 configureCharacterAnimations({
@@ -16,6 +19,7 @@ configureCharacterAnimations({
 		left: "rbxassetid://101945283304603",
 		right: "rbxassetid://121475192807567",
 		attack: "rbxassetid://135093267308205",
+		dive: "rbxassetid://96039797178625",
 	},
 	attacks: ["rbxassetid://79498206410937"],
 });

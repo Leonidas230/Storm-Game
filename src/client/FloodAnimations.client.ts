@@ -1,3 +1,6 @@
+/**
+ * Client script registering the Flood character rig and its animation asset IDs with the shared animation controller.
+ */
 import { configureCharacterAnimations } from "./CharacterAnimationController";
 
 configureCharacterAnimations({
@@ -16,6 +19,7 @@ configureCharacterAnimations({
 		left: "rbxassetid://121941638005696",
 		right: "rbxassetid://88067842903619",
 		attack: "rbxassetid://118180389483978",
+		dive: "rbxassetid://96039797178625",
 	},
 	attacks: [
 		"rbxassetid://117804197292864",

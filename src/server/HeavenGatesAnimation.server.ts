@@ -1,3 +1,6 @@
+/**
+ * Server script that detects players near the HeavenGates workspace model and plays or stops its gate animation accordingly.
+ */
 const Players = game.GetService("Players");
 const Workspace = game.GetService("Workspace");
 
