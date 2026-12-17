@@ -1,23 +1,23 @@
 /**
- * Client UI script implementing the radial emote wheel (toggled with F) that plays emote animations and triggers emote songs.
+ * Client UI script implementing the radial emoji wheel (toggled with G) that fires ShowEmoji to display reactions.
  */
-import { EMOTES } from "../shared/Emotes";
+import { EMOJIS } from "../../shared/emojis/Emojis";
 
+const ContentProvider = game.GetService("ContentProvider");
 const Players = game.GetService("Players");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");
 const UserInputService = game.GetService("UserInputService");
-const ContentProvider = game.GetService("ContentProvider");
 const Workspace = game.GetService("Workspace");
 
 const player = Players.LocalPlayer;
 const playerGui = player.WaitForChild("PlayerGui") as PlayerGui;
-const playEmoteSong = ReplicatedStorage.WaitForChild("PlayEmoteSong") as RemoteEvent;
+const showEmojiRemote = ReplicatedStorage.WaitForChild("ShowEmoji") as RemoteEvent;
 
-const existingGui = playerGui.FindFirstChild("EmoteWheelGui");
+const existingGui = playerGui.FindFirstChild("EmojiWheelGui");
 existingGui?.Destroy();
 
 const screenGui = new Instance("ScreenGui");
-screenGui.Name = "EmoteWheelGui";
+screenGui.Name = "EmojiWheelGui";
 screenGui.IgnoreGuiInset = true;
 screenGui.ResetOnSpawn = false;
 screenGui.DisplayOrder = 50;
@@ -67,36 +67,48 @@ centerStroke.Parent = center;
 
 const title = new Instance("TextLabel");
 title.Name = "Title";
-title.Position = UDim2.fromOffset(12, 35);
-title.Size = new UDim2(1, -24, 0, 30);
+title.Position = UDim2.fromOffset(12, 26);
+title.Size = new UDim2(1, -24, 0, 28);
 title.BackgroundTransparency = 1;
 title.Font = Enum.Font.GothamBold;
-title.Text = "EMOTES";
+title.Text = "EMOJIS";
 title.TextColor3 = Color3.fromRGB(130, 198, 255);
 title.TextSize = 20;
 title.ZIndex = 3;
 title.Parent = center;
 
-const selectedEmote = new Instance("TextLabel");
-selectedEmote.Name = "SelectedEmote";
-selectedEmote.Position = UDim2.fromOffset(12, 72);
-selectedEmote.Size = new UDim2(1, -24, 0, 44);
-selectedEmote.BackgroundTransparency = 1;
-selectedEmote.Font = Enum.Font.GothamBold;
-selectedEmote.Text = "Choose an emote";
-selectedEmote.TextColor3 = Color3.fromRGB(245, 248, 255);
-selectedEmote.TextSize = 16;
-selectedEmote.TextWrapped = true;
-selectedEmote.ZIndex = 3;
-selectedEmote.Parent = center;
+const selectedEmojiLabel = new Instance("TextLabel");
+selectedEmojiLabel.Name = "SelectedEmojiLabel";
+selectedEmojiLabel.Position = UDim2.fromOffset(12, 72);
+selectedEmojiLabel.Size = new UDim2(1, -24, 0, 44);
+selectedEmojiLabel.BackgroundTransparency = 1;
+selectedEmojiLabel.Font = Enum.Font.GothamBold;
+selectedEmojiLabel.Text = "Choose an emoji";
+selectedEmojiLabel.TextColor3 = Color3.fromRGB(245, 248, 255);
+selectedEmojiLabel.TextSize = 16;
+selectedEmojiLabel.TextWrapped = true;
+selectedEmojiLabel.ZIndex = 3;
+selectedEmojiLabel.Parent = center;
+
+const selectedEmojiPreview = new Instance("ImageLabel");
+selectedEmojiPreview.Name = "SelectedEmojiPreview";
+selectedEmojiPreview.AnchorPoint = new Vector2(0.5, 0.5);
+selectedEmojiPreview.Position = new UDim2(0.5, 0, 0.5, 0);
+selectedEmojiPreview.Size = UDim2.fromOffset(66, 66);
+selectedEmojiPreview.BackgroundTransparency = 1;
+selectedEmojiPreview.BorderSizePixel = 0;
+selectedEmojiPreview.ScaleType = Enum.ScaleType.Fit;
+selectedEmojiPreview.Visible = false;
+selectedEmojiPreview.ZIndex = 3;
+selectedEmojiPreview.Parent = center;
 
 const hint = new Instance("TextLabel");
 hint.Name = "Hint";
-hint.Position = UDim2.fromOffset(12, 126);
+hint.Position = UDim2.fromOffset(12, 134);
 hint.Size = new UDim2(1, -24, 0, 24);
 hint.BackgroundTransparency = 1;
 hint.Font = Enum.Font.Gotham;
-hint.Text = "F or ESC to close";
+hint.Text = "G or ESC to close";
 hint.TextColor3 = Color3.fromRGB(170, 182, 203);
 hint.TextSize = 12;
 hint.ZIndex = 3;
@@ -122,27 +134,39 @@ function updateCameraConnection(): void {
 Workspace.GetPropertyChangedSignal("CurrentCamera").Connect(updateCameraConnection);
 updateCameraConnection();
 
+function resetCenterPreview(): void {
+	selectedEmojiPreview.Visible = false;
+	selectedEmojiPreview.Image = "";
+	selectedEmojiLabel.Visible = true;
+	selectedEmojiLabel.Text = "Choose an emoji";
+}
+
 const radius = 207;
-EMOTES.forEach((emote, index) => {
+const emojiButtons: ImageButton[] = [];
+EMOJIS.forEach((emojiDef, index) => {
 	const angle = math.rad(-90 + index * 45);
-	const button = new Instance("TextButton");
-	button.Name = `${emote.name}Button`;
+	const button = new Instance("ImageButton");
+	button.Name = `${emojiDef.name}Button`;
 	button.AnchorPoint = new Vector2(0.5, 0.5);
 	button.Position = new UDim2(0.5, math.cos(angle) * radius, 0.5, math.sin(angle) * radius);
-	button.Size = UDim2.fromOffset(138, 78);
+	button.Size = UDim2.fromOffset(108, 108);
 	button.BackgroundColor3 = Color3.fromRGB(31, 43, 62);
 	button.BorderSizePixel = 0;
 	button.AutoButtonColor = true;
-	button.Font = Enum.Font.GothamBold;
-	button.Text = emote.name;
-	button.TextColor3 = Color3.fromRGB(245, 248, 255);
-	button.TextSize = 15;
-	button.TextWrapped = true;
+	button.Image = emojiDef.image;
+	button.ScaleType = Enum.ScaleType.Fit;
 	button.ZIndex = 2;
 	button.Parent = wheel;
 
+	const padding = new Instance("UIPadding");
+	padding.PaddingTop = new UDim(0, 12);
+	padding.PaddingBottom = new UDim(0, 12);
+	padding.PaddingLeft = new UDim(0, 12);
+	padding.PaddingRight = new UDim(0, 12);
+	padding.Parent = button;
+
 	const corner = new Instance("UICorner");
-	corner.CornerRadius = new UDim(0, 12);
+	corner.CornerRadius = new UDim(1, 0);
 	corner.Parent = button;
 
 	const stroke = new Instance("UIStroke");
@@ -151,38 +175,36 @@ EMOTES.forEach((emote, index) => {
 	stroke.Parent = button;
 
 	button.MouseEnter.Connect(() => {
-		selectedEmote.Text = emote.name;
+		selectedEmojiLabel.Visible = false;
+		selectedEmojiPreview.Image = emojiDef.image;
+		selectedEmojiPreview.Visible = true;
+	});
+	button.MouseLeave.Connect(() => {
+		if (selectedEmojiPreview.Image === emojiDef.image) {
+			resetCenterPreview();
+		}
 	});
 	button.Activated.Connect(() => {
-		playEmote(emote);
+		showEmojiRemote.FireServer(emojiDef.name);
 		closeWheel();
 	});
+	emojiButtons.push(button);
 });
 
-let activeEmoteTrack: AnimationTrack | undefined;
-let activeEmoteConnections: RBXScriptConnection[] = [];
+task.spawn(() => {
+	pcall(() => ContentProvider.PreloadAsync(emojiButtons));
+});
+
 let previousMouseBehavior = UserInputService.MouseBehavior;
 let previousMouseIconEnabled = UserInputService.MouseIconEnabled;
 
-function disconnectEmoteConnections(): void {
-	activeEmoteConnections.forEach((connection) => connection.Disconnect());
-	activeEmoteConnections = [];
-}
-
-function stopActiveEmote(): void {
-	const track = activeEmoteTrack;
-	activeEmoteTrack = undefined;
-	disconnectEmoteConnections();
-	track?.Stop(0.1);
-}
-
 function openWheel(): void {
-	player.SetAttribute("ActiveWheel", "Emote");
+	player.SetAttribute("ActiveWheel", "Emoji");
 	previousMouseBehavior = UserInputService.MouseBehavior;
 	previousMouseIconEnabled = UserInputService.MouseIconEnabled;
 	UserInputService.MouseBehavior = Enum.MouseBehavior.Default;
 	UserInputService.MouseIconEnabled = true;
-	selectedEmote.Text = "Choose an emote";
+	resetCenterPreview();
 	backdrop.Visible = true;
 }
 
@@ -193,92 +215,23 @@ function closeWheel(): void {
 	backdrop.Visible = false;
 	UserInputService.MouseBehavior = previousMouseBehavior;
 	UserInputService.MouseIconEnabled = previousMouseIconEnabled;
-	if (player.GetAttribute("ActiveWheel") === "Emote") {
+	if (player.GetAttribute("ActiveWheel") === "Emoji") {
 		player.SetAttribute("ActiveWheel", undefined);
 	}
 }
 
 player.GetAttributeChangedSignal("ActiveWheel").Connect(() => {
-	if (backdrop.Visible && player.GetAttribute("ActiveWheel") !== "Emote") {
+	if (backdrop.Visible && player.GetAttribute("ActiveWheel") !== "Emoji") {
 		closeWheel();
 	}
 });
-
-function playEmote(emote: (typeof EMOTES)[number]): void {
-	const character = player.Character;
-	const humanoid = character?.FindFirstChildWhichIsA("Humanoid", true);
-	if (!character || !humanoid || humanoid.Health <= 0) {
-		warn(`Cannot play emote "${emote.name}": the character has no living Humanoid.`);
-		return;
-	}
-	if (
-		humanoid.MoveDirection.Magnitude > 0.1 ||
-		humanoid.GetState() === Enum.HumanoidStateType.Jumping
-	) {
-		return;
-	}
-
-	let animator = humanoid.FindFirstChildOfClass("Animator");
-	if (!animator) {
-		const animatorInstance = humanoid.WaitForChild("Animator", 5);
-		if (animatorInstance?.IsA("Animator")) {
-			animator = animatorInstance;
-		}
-	}
-	if (!animator) {
-		warn(`Cannot play emote "${emote.name}": the Humanoid has no Animator.`);
-		return;
-	}
-
-	const animation = new Instance("Animation");
-	animation.AnimationId = `rbxassetid://${emote.animationId}`;
-	const [preloaded, preloadError] = pcall(() => ContentProvider.PreloadAsync([animation]));
-	if (!preloaded) {
-		animation.Destroy();
-		warn(`Failed to preload emote animation ${emote.animationId}: ${tostring(preloadError)}`);
-		return;
-	}
-
-	const [loaded, track] = pcall(() => animator!.LoadAnimation(animation));
-	animation.Destroy();
-	if (!loaded) {
-		warn(`Failed to load emote animation ${emote.animationId}: ${tostring(track)}`);
-		return;
-	}
-
-	stopActiveEmote();
-	track.Looped = true;
-	track.Priority = Enum.AnimationPriority.Action4;
-	activeEmoteTrack = track;
-	activeEmoteConnections = [
-		humanoid.Running.Connect((speed) => {
-			if (speed > 0.1) {
-				stopActiveEmote();
-			}
-		}),
-		humanoid.StateChanged.Connect((_, state) => {
-			if (state === Enum.HumanoidStateType.Jumping) {
-				stopActiveEmote();
-			}
-		}),
-	];
-	track.Stopped.Connect(() => {
-		if (activeEmoteTrack === track) {
-			activeEmoteTrack = undefined;
-			disconnectEmoteConnections();
-		}
-		track.Destroy();
-	});
-	track.Play(0.1);
-	playEmoteSong.FireServer(emote.name);
-}
 
 UserInputService.InputBegan.Connect((input, gameProcessedEvent) => {
 	if (gameProcessedEvent || UserInputService.GetFocusedTextBox()) {
 		return;
 	}
 
-	if (input.KeyCode === Enum.KeyCode.F) {
+	if (input.KeyCode === Enum.KeyCode.G) {
 		if (backdrop.Visible) {
 			closeWheel();
 		} else {
@@ -287,10 +240,6 @@ UserInputService.InputBegan.Connect((input, gameProcessedEvent) => {
 	} else if (input.KeyCode === Enum.KeyCode.Escape && backdrop.Visible) {
 		closeWheel();
 	}
-});
-
-player.CharacterRemoving.Connect(() => {
-	stopActiveEmote();
 });
 
 player.CharacterAdded.Connect(() => {

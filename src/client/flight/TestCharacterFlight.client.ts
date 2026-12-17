@@ -38,6 +38,8 @@ let flyChargeStartedAt: number | undefined;
 let landingTarget: Vector3 | undefined;
 let landingMarker: BasePart | undefined;
 let landingPointerTemplate: BasePart | undefined;
+let landingMarkerVisuals: Array<BasePart | Decal | Texture> = [];
+let chargeLandingFloor: BasePart | undefined;
 let attachment: Attachment | undefined;
 let flightForce: VectorForce | undefined;
 let flightOrientation: AlignOrientation | undefined;
@@ -73,13 +75,18 @@ function findCharacterRoot(character: Model): BasePart | undefined {
 }
 
 function getChargeLandingFloor(): BasePart | undefined {
+	if (chargeLandingFloor?.Parent) {
+		return chargeLandingFloor;
+	}
+
 	const floor2 = Workspace.FindFirstChild("MainFloor2", true);
 	if (floor2?.IsA("BasePart")) {
-		return floor2;
+		chargeLandingFloor = floor2;
+		return chargeLandingFloor;
 	}
-	return Workspace.FindFirstChild("MainFloor", true)?.IsA("BasePart")
-		? (Workspace.FindFirstChild("MainFloor", true) as BasePart)
-		: undefined;
+	const floor = Workspace.FindFirstChild("MainFloor", true);
+	chargeLandingFloor = floor?.IsA("BasePart") ? floor : undefined;
+	return chargeLandingFloor;
 }
 
 function isChargeLandingFloor(instance: Instance, floor: BasePart): boolean {
@@ -235,6 +242,16 @@ function createLandingMarker(): BasePart {
 	marker.CanTouch = false;
 	marker.CanQuery = false;
 	marker.Parent = Workspace;
+	landingMarkerVisuals = [];
+	marker.GetDescendants().forEach((descendant) => {
+		if (
+			descendant.IsA("BasePart") ||
+			descendant.IsA("Decal") ||
+			descendant.IsA("Texture")
+		) {
+			landingMarkerVisuals.push(descendant);
+		}
+	});
 	return marker;
 }
 
@@ -242,6 +259,7 @@ function clearLandingTarget(): void {
 	landingMarker?.Destroy();
 	landingMarker = undefined;
 	landingPointerTemplate = undefined;
+	landingMarkerVisuals = [];
 	landingTarget = undefined;
 }
 
@@ -512,15 +530,9 @@ function startFlying(): void {
 						activeCharacter?.SetAttribute("FlyDiveActive", true);
 						if (landingMarker) {
 							landingMarker.Transparency = 1;
-							landingMarker.GetDescendants().forEach((descendant) => {
-								if (
-									descendant.IsA("BasePart") ||
-									descendant.IsA("Decal") ||
-									descendant.IsA("Texture")
-								) {
+								landingMarkerVisuals.forEach((descendant) => {
 									descendant.Transparency = 1;
-								}
-							});
+								});
 						}
 						const horizontalTarget = new Vector3(
 							landingTarget.X - root.Position.X,
@@ -692,12 +704,7 @@ function setCharacter(character: Model): void {
 
 		humanoid = characterHumanoid;
 		root = characterRoot;
-		const floor =
-			Workspace.FindFirstChild("MainFloor2", true)?.IsA("BasePart") === true
-				? (Workspace.FindFirstChild("MainFloor2", true) as BasePart)
-				: Workspace.FindFirstChild("MainFloor", true)?.IsA("BasePart") === true
-					? (Workspace.FindFirstChild("MainFloor", true) as BasePart)
-					: undefined;
+		const floor = getChargeLandingFloor();
 		if (floor) {
 			floorTouchConnection = characterRoot.Touched.Connect((touchedPart) => {
 				if (

@@ -1,7 +1,7 @@
 /**
  * Server script managing character selection (Rage, Flood, Rain), custom rig spawning, sprinting, and server-validated melee/arrow combat.
  */
-import { getPvpAreaPart, isPlayerInPvpArea } from "../shared/PvpArea";
+import { getPvpAreaPart, isPlayerInPvpArea } from "../../shared/pvp/PvpArea";
 
 const Players = game.GetService("Players");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");
@@ -29,7 +29,6 @@ const characterLoadouts = [
 ];
 const MELEE_HITBOX_ACTIVE_TIME = 0.2;
 const MELEE_HITBOX_SAMPLE_INTERVAL = 0.05;
-const MELEE_HITBOX_VISUAL_TIME = 4;
 
 /** State for an active Rain bow arrow projectile simulated on the server. */
 interface ArrowProjectile {
@@ -42,6 +41,7 @@ interface ArrowProjectile {
 
 const arrowProjectiles = new Map<Model, ArrowProjectile>();
 let arrowTemplate: Model | undefined;
+let arrowTemplateLoading = false;
 
 function getOrCreateRemoteEvent(name: string): RemoteEvent {
 	const existing = ReplicatedStorage.FindFirstChild(name);
@@ -132,7 +132,8 @@ function getTestRigTemplate(characterName: RigCharacterName): Model | undefined 
 		}
 	});
 
-	if (rig.GetDescendants().filter((descendant) => descendant.IsA("Motor6D")).size() === 0) {
+	const rigDescendants = rig.GetDescendants();
+	if (rigDescendants.filter((descendant) => descendant.IsA("Motor6D")).size() === 0) {
 		warn(`${characterName} rig asset ${assetId} has no Motor6D joints; its animations may not move the body parts.`);
 	}
 
@@ -307,7 +308,8 @@ function replaceWithTestRig(
 	humanoid.DisplayName = characterName;
 	humanoid.RequiresNeck = false;
 	rig.PrimaryPart = root;
-	rig.GetDescendants().forEach((descendant) => {
+	const rigDescendants = rig.GetDescendants();
+	rigDescendants.forEach((descendant) => {
 		if (descendant.IsA("BasePart")) {
 			descendant.Anchored = false;
 			descendant.CanCollide = false;
@@ -320,7 +322,7 @@ function replaceWithTestRig(
 	root.CanCollide = false;
 
 	const chest = rig.FindFirstChild("Chest", true);
-	const rootHasJoint = rig.GetDescendants().some((joint) => {
+	const rootHasJoint = rigDescendants.some((joint) => {
 		if (joint.IsA("JointInstance") || joint.IsA("WeldConstraint")) {
 			return joint.Part0 === root || joint.Part1 === root;
 		}
@@ -339,12 +341,14 @@ function replaceWithTestRig(
 	rig.Parent = Workspace;
 	const spawnAltitudeOffset = 0; // studs
 	rig.PivotTo(new CFrame(0, spawnAltitudeOffset, 0).mul(currentCharacter.GetPivot()));
-	const rootMotor = rig.GetDescendants().find((descendant) => {
-		return (
-			descendant.IsA("Motor6D") &&
-			(descendant.Part0 === root || descendant.Part1 === root)
-		);
-	});
+	const rootMotor =
+		root.FindFirstChild("RootJoint")?.IsA("Motor6D") === true
+			? root.FindFirstChild("RootJoint") as Motor6D
+			: rigDescendants.find(
+					(descendant) =>
+						descendant.IsA("Motor6D") &&
+						(descendant.Part0 === root || descendant.Part1 === root),
+				);
 	if (rootMotor?.IsA("Motor6D")) {
 		const yaw = math.rad(TEST_RIG_VISUAL_YAW_OFFSET_DEGREES);
 		const worldYawAroundRoot = new CFrame(root.Position)
@@ -547,6 +551,9 @@ function fireArrow(
 	direction: Vector3,
 	damage: number,
 ): void {
+	while (!arrowTemplate && arrowTemplateLoading) {
+		task.wait();
+	}
 	if (!arrowTemplate) {
 		warn(`Cannot fire Rain's arrow because asset ${RAIN_ARROW_ASSET_ID} did not load.`);
 		return;
@@ -623,25 +630,7 @@ function updateArrowProjectiles(deltaTime: number): void {
 	});
 }
 
-loadArrowTemplate();
 RunService.Heartbeat.Connect(updateArrowProjectiles);
-
-function showMeleeHitbox(hitboxCFrame: CFrame, hitboxSize: Vector3): void {
-	const hitbox = new Instance("Part");
-	hitbox.Name = "MeleeAttackHitbox";
-	hitbox.Size = hitboxSize;
-	hitbox.CFrame = hitboxCFrame;
-	hitbox.Color = Color3.fromRGB(255, 0, 0);
-	hitbox.Material = Enum.Material.Neon;
-	hitbox.Transparency = 1;
-	hitbox.Anchored = true;
-	hitbox.CanCollide = false;
-	hitbox.CanTouch = false;
-	hitbox.CanQuery = false;
-	hitbox.CastShadow = false;
-	hitbox.Parent = Workspace;
-	task.delay(MELEE_HITBOX_VISUAL_TIME, () => hitbox.Destroy());
-}
 
 function performMeleeAttack(
 	player: Player,
@@ -667,7 +656,6 @@ function performMeleeAttack(
 	overlapParams.FilterType = Enum.RaycastFilterType.Exclude;
 	overlapParams.FilterDescendantsInstances = [character];
 	const damagedHumanoids = new Set<Humanoid>();
-	let lastVisualPosition: Vector3 | undefined;
 	const startedAt = os.clock();
 
 	task.spawn(() => {
@@ -679,10 +667,6 @@ function performMeleeAttack(
 		) {
 			const hitboxCenter = hitboxOrigin.Position.add(direction.mul(range / 2));
 			const hitboxCFrame = CFrame.lookAt(hitboxCenter, hitboxCenter.add(direction));
-			if (!lastVisualPosition || hitboxCenter.sub(lastVisualPosition).Magnitude > 0.1) {
-				showMeleeHitbox(hitboxCFrame, hitboxSize);
-				lastVisualPosition = hitboxCenter;
-			}
 
 			Workspace.GetPartBoundsInBox(hitboxCFrame, hitboxSize, overlapParams).forEach((part) => {
 				const target = part.FindFirstAncestorOfClass("Model");
@@ -885,4 +869,10 @@ Players.PlayerRemoving.Connect((player) => {
 		originalCharacter.Destroy();
 		originalCharacters.delete(player);
 	}
+});
+
+arrowTemplateLoading = true;
+task.spawn(() => {
+	loadArrowTemplate();
+	arrowTemplateLoading = false;
 });

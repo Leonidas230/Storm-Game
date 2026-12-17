@@ -1,7 +1,7 @@
 /**
  * Server script handling PlayEmoteSong remote requests, playing looped emote audio on characters and stopping it on movement or jump.
  */
-import { EMOTES } from "../shared/Emotes";
+import { EMOTES } from "../../shared/emotes/Emotes";
 
 const Players = game.GetService("Players");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");

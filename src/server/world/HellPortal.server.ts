@@ -12,6 +12,23 @@ function isSupportedCharacter(characterName: unknown): characterName is "Rage" |
 	return characterName === "Rage" || characterName === "Flood" || characterName === "Rain";
 }
 
+function teleportPlayer(player: Player, selectedCharacter: unknown): void {
+	const teleportOptions = new Instance("TeleportOptions");
+	if (isSupportedCharacter(selectedCharacter)) {
+		teleportOptions.SetTeleportData(selectedCharacter);
+	} else if (selectedCharacter !== undefined) {
+		warn(`Ignoring invalid SelectedCharacter for ${player.Name}: ${tostring(selectedCharacter)}`);
+	}
+
+	const [success, errorMessage] = pcall(() =>
+		TeleportService.TeleportAsync(DESTINATION_PLACE_ID, [player], teleportOptions),
+	);
+	if (!success) {
+		teleportingPlayers.delete(player);
+		warn(`Failed to teleport ${player.Name} through Hell Portal: ${tostring(errorMessage)}`);
+	}
+}
+
 function bindPortal(portal: BasePart): void {
 	if (boundPortals.has(portal)) {
 		return;
@@ -30,21 +47,7 @@ function bindPortal(portal: BasePart): void {
 		}
 
 		teleportingPlayers.add(player);
-		const teleportOptions = new Instance("TeleportOptions");
-		const selectedCharacter = player.GetAttribute("SelectedCharacter");
-		if (isSupportedCharacter(selectedCharacter)) {
-			teleportOptions.SetTeleportData(selectedCharacter);
-		} else if (selectedCharacter !== undefined) {
-			warn(`Ignoring invalid SelectedCharacter for ${player.Name}: ${tostring(selectedCharacter)}`);
-		}
-
-		const [success, errorMessage] = pcall(() =>
-			TeleportService.TeleportAsync(DESTINATION_PLACE_ID, [player], teleportOptions),
-		);
-		if (!success) {
-			teleportingPlayers.delete(player);
-			warn(`Failed to teleport ${player.Name} through Hell Portal: ${tostring(errorMessage)}`);
-		}
+		teleportPlayer(player, player.GetAttribute("SelectedCharacter"));
 	});
 }
 
@@ -69,4 +72,6 @@ TeleportService.TeleportInitFailed.Connect((player, _result, errorMessage, place
 	warn(`Teleport for ${player.Name} through Hell Portal failed: ${errorMessage}`);
 });
 
-Players.PlayerRemoving.Connect((player) => teleportingPlayers.delete(player));
+Players.PlayerRemoving.Connect((player) => {
+	teleportingPlayers.delete(player);
+});

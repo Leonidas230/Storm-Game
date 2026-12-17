@@ -7,6 +7,32 @@ export const PVP_AREA_NAME = "PVP Area";
 const BOTTOM_MARGIN_STUDS = 5;
 
 let cachedPvpArea: BasePart | undefined;
+let cachedCFrame = new CFrame();
+let cachedSize = Vector3.zero;
+let cachedHalfX = 0;
+let cachedHalfY = 0;
+let cachedHalfZ = 0;
+let cachedRayParams: RaycastParams | undefined;
+
+function cachePvpArea(part: BasePart): void {
+	cachedPvpArea = part;
+	cachedCFrame = part.CFrame;
+	cachedSize = part.Size;
+	const right = cachedCFrame.RightVector;
+	const up = cachedCFrame.UpVector;
+	const look = cachedCFrame.LookVector;
+	cachedHalfX = (math.abs(right.X) * cachedSize.X + math.abs(up.X) * cachedSize.Y + math.abs(look.X) * cachedSize.Z) / 2;
+	cachedHalfY = (math.abs(right.Y) * cachedSize.X + math.abs(up.Y) * cachedSize.Y + math.abs(look.Y) * cachedSize.Z) / 2;
+	cachedHalfZ = (math.abs(right.Z) * cachedSize.X + math.abs(up.Z) * cachedSize.Y + math.abs(look.Z) * cachedSize.Z) / 2;
+
+	if (part.CanQuery) {
+		cachedRayParams = new RaycastParams();
+		cachedRayParams.FilterType = Enum.RaycastFilterType.Include;
+		cachedRayParams.FilterDescendantsInstances = [part];
+	} else {
+		cachedRayParams = undefined;
+	}
+}
 
 function findPvpAreaInWorkspace(): BasePart | undefined {
 	let fallbackPart: BasePart | undefined;
@@ -27,14 +53,17 @@ export function getPvpAreaPart(): BasePart | undefined {
 	if (cachedPvpArea && cachedPvpArea.Parent && cachedPvpArea.Name === PVP_AREA_NAME) {
 		return cachedPvpArea;
 	}
-	cachedPvpArea = findPvpAreaInWorkspace();
-	return cachedPvpArea;
+	const part = findPvpAreaInWorkspace();
+	if (part) {
+		cachePvpArea(part);
+	}
+	return part;
 }
 
 Workspace.DescendantAdded.Connect((descendant) => {
 	if (descendant.Name === PVP_AREA_NAME && descendant.IsA("BasePart")) {
 		if (!cachedPvpArea || descendant.IsA("UnionOperation")) {
-			cachedPvpArea = descendant;
+			cachePvpArea(descendant);
 		}
 	}
 });
@@ -42,6 +71,7 @@ Workspace.DescendantAdded.Connect((descendant) => {
 Workspace.DescendantRemoving.Connect((descendant) => {
 	if (descendant === cachedPvpArea) {
 		cachedPvpArea = undefined;
+		cachedRayParams = undefined;
 	}
 });
 
@@ -51,39 +81,29 @@ export function isPositionInPvpArea(position: Vector3): boolean {
 		return false;
 	}
 
-	const cframe = pvpArea.CFrame;
-	const size = pvpArea.Size;
-	const right = cframe.RightVector;
-	const up = cframe.UpVector;
-	const look = cframe.LookVector;
+	if (pvpArea.CFrame !== cachedCFrame || pvpArea.Size !== cachedSize) {
+		cachePvpArea(pvpArea);
+	}
 
-	const halfX = (math.abs(right.X) * size.X + math.abs(up.X) * size.Y + math.abs(look.X) * size.Z) / 2;
-	const halfY = (math.abs(right.Y) * size.X + math.abs(up.Y) * size.Y + math.abs(look.Y) * size.Z) / 2;
-	const halfZ = (math.abs(right.Z) * size.X + math.abs(up.Z) * size.Y + math.abs(look.Z) * size.Z) / 2;
-
-	const center = cframe.Position;
-	const minY = center.Y - halfY;
-	const maxY = center.Y + halfY;
+	const center = cachedCFrame.Position;
+	const minY = center.Y - cachedHalfY;
+	const maxY = center.Y + cachedHalfY;
 
 	if (
-		math.abs(position.X - center.X) > halfX ||
-		math.abs(position.Z - center.Z) > halfZ ||
+		math.abs(position.X - center.X) > cachedHalfX ||
+		math.abs(position.Z - center.Z) > cachedHalfZ ||
 		position.Y < minY - BOTTOM_MARGIN_STUDS
 	) {
 		return false;
 	}
 
-	if (!pvpArea.CanQuery) {
+	if (!cachedRayParams) {
 		return true;
 	}
 
-	const rayParams = new RaycastParams();
-	rayParams.FilterType = Enum.RaycastFilterType.Include;
-	rayParams.FilterDescendantsInstances = [pvpArea];
-
 	const rayOrigin = new Vector3(position.X, maxY + 2, position.Z);
-	const rayDirection = new Vector3(0, -(halfY * 2 + 4), 0);
-	const result = Workspace.Raycast(rayOrigin, rayDirection, rayParams);
+	const rayDirection = new Vector3(0, -(cachedHalfY * 2 + 4), 0);
+	const result = Workspace.Raycast(rayOrigin, rayDirection, cachedRayParams);
 	return result !== undefined;
 }
 

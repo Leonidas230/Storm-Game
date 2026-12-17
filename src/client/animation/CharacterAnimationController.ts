@@ -61,13 +61,6 @@ const SPRINT_SPEED = 24;
 function loadTrack(animator: Animator, animationId: string): AnimationTrack | undefined {
 	const animation = new Instance("Animation");
 	animation.AnimationId = animationId;
-	const [preloaded, preloadError] = pcall(() => ContentProvider.PreloadAsync([animation]));
-	if (!preloaded) {
-		animation.Destroy();
-		warn(`Failed to preload character animation ${animationId}: ${tostring(preloadError)}`);
-		return;
-	}
-
 	const [success, track] = pcall(() => animator.LoadAnimation(animation));
 	animation.Destroy();
 	if (!success) {
@@ -114,6 +107,33 @@ function stopAllTracks(tracks: CharacterAnimationTracks): void {
 }
 
 function loadCharacterTracks(animator: Animator, config: CharacterAnimationConfig): CharacterAnimationTracks {
+	const animationIds = [
+		config.idle,
+		config.walk,
+		config.run,
+		config.jump,
+		config.fall,
+		config.hit,
+		config.flight.idle,
+		config.flight.forward,
+		config.flight.backward,
+		config.flight.left,
+		config.flight.right,
+		config.flight.attack,
+		config.flight.dive,
+		...config.attacks,
+	];
+	const animationInstances = animationIds.map((animationId) => {
+		const animation = new Instance("Animation");
+		animation.AnimationId = animationId;
+		return animation;
+	});
+	const [preloaded, preloadError] = pcall(() => ContentProvider.PreloadAsync(animationInstances));
+	if (!preloaded) {
+		warn(`Failed to preload character animations: ${tostring(preloadError)}`);
+	}
+	animationInstances.forEach((animation) => animation.Destroy());
+
 	const idle = loadTrack(animator, config.idle);
 	const walk = loadTrack(animator, config.walk);
 	const run = loadTrack(animator, config.run);
@@ -490,7 +510,13 @@ export function configureCharacterAnimations(config: CharacterAnimationConfig): 
 
 			const root = character.FindFirstChild("HumanoidRootPart", true);
 			if (root?.IsA("BasePart")) {
-				brakingConnection = RunService.Heartbeat.Connect(() => {
+				let brakingElapsed = 0;
+				brakingConnection = RunService.Heartbeat.Connect((deltaTime) => {
+					brakingElapsed += deltaTime;
+					if (brakingElapsed < 1 / 30) {
+						return;
+					}
+					brakingElapsed = 0;
 					if (player.Character !== character || humanoid!.FloorMaterial === Enum.Material.Air) {
 						return;
 					}

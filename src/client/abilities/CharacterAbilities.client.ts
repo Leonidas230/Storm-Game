@@ -1,7 +1,7 @@
 /**
  * Client script handling left-click ability activation, triggering local attack animations and firing UseCharacterAbility to the server.
  */
-import { getPvpAreaPart } from "../shared/PvpArea";
+import { getPvpAreaPart } from "../../shared/pvp/PvpArea";
 
 const player = game.GetService("Players").LocalPlayer;
 const replicatedStorage = game.GetService("ReplicatedStorage");

@@ -1,7 +1,7 @@
 /**
  * Server script handling ShowEmoji remote requests and rendering timed floating emoji billboards above players' characters.
  */
-import { EMOJIS } from "../shared/Emojis";
+import { EMOJIS } from "../../shared/emojis/Emojis";
 
 const Players = game.GetService("Players");
 const ReplicatedStorage = game.GetService("ReplicatedStorage");
